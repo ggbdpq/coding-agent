@@ -35,7 +35,9 @@ class TurnHooks:
     # 规范事件出口：壳渲染（REPL 直写）、审计与测试断言都消费它
     emit: Callable[[AgentEvent], None]
     # 权限闸门（needs_permission 的工具会被询问）；缺省视为全部放行
-    check: Callable[[str, str], bool] | None = None
+    check: Callable[..., bool] | None = None
+    # WP1：轮内用户中间件（外→内）；组合顺序固定 planMode → 用户中间件 → permission
+    middleware: list[Any] | None = None
 
 
 def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
@@ -96,6 +98,8 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
                 max_rounds=getattr(app.config, 'max_tool_rounds', None),
                 # WP6：轮内每 push 一条消息就落盘
                 on_message=app.store.append,
+                # WP1：用户中间件依次内层排列（固定管线见 agent_loop）
+                middleware=hooks.middleware,
             ),
         )
     except BaseException as e:
