@@ -186,3 +186,241 @@
 +- 父 yolo / always / scoped 对子 Agent 免审（§3 R3 细化反例）。
 +- 子 Agent 审批应答写回父会话授权状态（§3 R3 细化反例）。
 ```
+### B-REQ-2（2026-10-25）—— impls/typescript 接线：注册 task、call_id 捕获、审批槽位注入、进程级 SIGINT 路由
+- 需求：I3 合并以下 diff（已在本机验证 SC-011A/B/C TS PASS 后回滚，未提交）。
+  - `main.ts`：TCODE_SUBAGENT=on 才注册 task（off 不注册即不占工具位，既有行为
+    逐字节不变）；exec 壳从父流 tool_call{name:'task'} 事件捕获 call_id 注入
+    parent_call_id；--events-jsonl 时把导出路径与会话 id 传给子流 sink（depth=1）。
+  - `repl.ts`：本壳原始审批询问注入 subagentApprovalSlot（task.ts 已提交的槽位，
+    B 的文件）——子 Agent 审批冒泡到同一张卡片；新增进程级 SIGINT 路由（非 TTY
+    管道下 ^C 字节不触发 readline 的 SIGINT 模拟，SC-011C 需要 OS 信号路径），
+    语义与 rl.on('SIGINT') 一致：确认中=拒绝本次、轮中=中止本轮、空闲=退出。
+  - 说明：task.ts 的 subagentApprovalSlot 是 B 所有权内文件，已随 B9 提交；
+    web 壳的折叠显示（§7 R3）属展示层，本 diff 不含，留 I3 决策。
+  - 登记偏差：repl/web 未做 call_id 捕获包装（本 diff 只在 exec 捕获），交互壳下
+    子事件的 parent_call_id 退化为 task-<uuid>（§8 已登记）；如需真 id，把各壳的
+    emit 包一层捕获即可（约 3 行/壳）。
+- 原因：main.ts / repl.ts 所有权属主线程；不接线则 SC-011 场景与真实使用无法到达。
+- 绕过：开发期测试直接组装（手工注册、手工构造子循环）；一致性验证用本 diff 的
+  本地未提交副本跑通后回滚。
+- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+
+```diff
+diff --git a/impls/typescript/src/main.ts b/impls/typescript/src/main.ts
+index 185bd6f..4d910b2 100644
+--- a/impls/typescript/src/main.ts
++++ b/impls/typescript/src/main.ts
+@@ -11,6 +11,7 @@ import { runUserTurn } from './core/turn.ts';
+ import { expandAtRefs } from './core/atrefs.ts';
+ import { SessionStore } from './core/session.ts';
+ import { createEventsJsonlSink } from './core/eventsjsonl.ts';
++import createTaskTool from './plugins/tools/task.ts';
+ 
+ const USAGE = [
+   'tcode —— 极简本地优先 coding agent',
+@@ -108,6 +109,27 @@ try {
+     }
+   }
+ 
++  // 子智能体接线（B-REQ-2，第 4 阶段正式合并）：TCODE_SUBAGENT=on 才注册 task——
++  // 不注册即不占工具位，既有行为逐字节不变（specs/subagent.md §1 R4）。
++  // parentCallId：壳从父流 tool_call{name:'task'} 事件捕获（工具 run 契约不带 call_id）。
++  let taskCallId: string | null = null;
++  if (config.ablation?.subagent) {
++    registry.register(
++      createTaskTool({
++        app,
++        parentCallId: () => taskCallId ?? undefined,
++        ...(eventsJsonlPath
++          ? {
++              eventsJsonl: {
++                path: path.resolve(eventsJsonlPath),
++                sessionId: (app.store as SessionStore).currentId ?? `exec-${Date.now()}`,
++              },
++            }
++          : {}),
++      })
++    );
++  }
++
+   if (shellName === 'exec') {
+     if (!app.yolo.value) {
+       throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）');
+@@ -125,6 +147,7 @@ try {
+       await runUserTurn(app, task, {
+         emit: (ev) => {
+           eventsSink?.(ev);
++          if (ev.type === 'tool_call' && ev.name === 'task') taskCallId = ev.call_id;
+           switch (ev.type) {
+             case 'text_delta':
+               process.stdout.write(ev.delta);
+diff --git a/impls/typescript/src/shell/repl.ts b/impls/typescript/src/shell/repl.ts
+index 579f6b0..5e47874 100644
+--- a/impls/typescript/src/shell/repl.ts
++++ b/impls/typescript/src/shell/repl.ts
+@@ -5,6 +5,7 @@ import path from 'node:path';
+ import { runUserTurn } from '../core/turn.ts';
+ import { expandAtRefs } from '../core/atrefs.ts';
+ import { createPermissionGate } from '../core/permission.ts';
++import { subagentApprovalSlot } from '../plugins/tools/task.ts';
+ import { c, ellipsis } from '../kernel/ui.ts';
+ import type { AgentEvent } from '../kernel/types.ts';
+ import { VERSION, type App } from '../kernel/app.ts';
+@@ -24,13 +25,21 @@ export async function startRepl(app: App): Promise<void> {
+       process.exit(0);
+     }
+   });
++  // 非 TTY（管道驱动）下 ^C 字节不触发上面的 readline 模拟：进程级 SIGINT 走同一
++  // 路由（B-REQ-2）。权限确认中 = 拒绝本次；轮进行中 = 中止本轮；空闲 = 退出。
++  process.on('SIGINT', () => {
++    if (denyConfirm) denyConfirm();
++    else if (abort) abort.abort();
++    else {
++      rl.close();
++      process.exit(0);
++    }
++  });
+ 
+   // 权限 UI 适配：把"打印预览 + 问 y/s/n/a"接进统一闸门；确认中 Ctrl+C = 注入空行 = deny。
+   // grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
+   const grants = new Set<string>();
+-  const gate = createPermissionGate(
+-    {
+-      ask: async ({ tool, preview, grantKey, grantLabel }) => {
++  const askImpl = async ({ tool, preview, grantKey, grantLabel }: { tool: string; preview: string; grantKey?: string; grantLabel?: string }) => {
+         const saved = abort;
+         abort = null;
+         denyConfirm = () => rl.write('\n');
+@@ -55,11 +64,11 @@ export async function startRepl(app: App): Promise<void> {
+           denyConfirm = null;
+           abort = saved;
+         }
+-      },
+-    },
+-    app.yolo,
+-    grants
+-  );
++    };
++  const gate = createPermissionGate({ ask: askImpl }, app.yolo, grants);
++  // 子智能体审批冒泡（B-REQ-2）：task 工具经槽位转发到本壳的同一张审批卡片；
++  // 父 yolo/grants 不经此通道下传（specs/subagent.md §3 R4）
++  subagentApprovalSlot.ask = askImpl;
+ 
+   console.log(
+     [
+```
+
+### B-REQ-3（2026-10-25）—— conformance 基建：subagent 配置映射、隔离断言检查、E9 前缀、signal 步
+- 需求：合并以下 diff（conformance/ 其余文件与 run.mjs 所有权属主线程）。
+  - `adapters/typescript.mjs`：场景级逻辑配置 `subagent` → 实现环境变量映射
+    （场景源保持零实现词，R-schema-1）。
+  - `lib/normalize.mjs`：新增通用检查 `request_not_contains`（请求体不含标记），
+    SC-011A 的隔离断言通道。
+  - `run.mjs`：E9_TS_FIRST_PREFIXES 追加 "SC-011"（子智能体仅 TS 实现，ADR-005；
+    非 TS 判 ALLOW_DIFF，复查 2026-11-18 同批）。
+  - `adapters/shared.mjs`：runScripted 新增 `{ signal }` 步（管道 stdin 下 ^C 字节
+    不触发 readline SIGINT，取消级联场景需真 OS 信号）。
+- 原因：同上（所有权）。
+- 绕过：本地未提交副本完成 SC-011A/B/C 验证与红操演练后回滚。
+- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+
+```diff
+diff --git a/conformance/adapters/shared.mjs b/conformance/adapters/shared.mjs
+index c0711dd..37f1668 100644
+--- a/conformance/adapters/shared.mjs
++++ b/conformance/adapters/shared.mjs
+@@ -322,6 +322,13 @@ export function runScripted({ cmd, args, cwd, env, steps = [], timeoutMs = 60_00
+         setTimeout(() => runStep(i + 1), 250);
+         return;
+       }
++      // signal 步：向进程发 OS 信号（管道 stdin 下 ^C 字节不会触发 readline 的
++      // SIGINT 模拟，取消级联场景用真信号驱动）
++      if (step.signal !== undefined) {
++        child.kill(step.signal);
++        setTimeout(() => runStep(i + 1), 250);
++        return;
++      }
+       // wait 步：轮询 stdout 包含标记后继续；answer/withinMs 见函数注释
+       const started = Date.now();
+       poll = setInterval(() => {
+diff --git a/conformance/adapters/typescript.mjs b/conformance/adapters/typescript.mjs
+index 6f47b74..9bb66a6 100644
+--- a/conformance/adapters/typescript.mjs
++++ b/conformance/adapters/typescript.mjs
+@@ -14,13 +14,16 @@ export default {
+   providerEnv(sink) {
+     return { TCODE_API_KEY: "test-key", TCODE_BASE_URL: sink.url, TCODE_MODEL: "fake-model" };
+   },
+-  // 场景声明的逻辑配置 → 实现环境变量（context_limit / max_tool_rounds 是 spec 字段，非实现词）
++  // 场景声明的逻辑配置 → 实现环境变量（context_limit / max_tool_rounds / subagent 是 spec 字段，非实现词）
+   scenarioEnv(scenario) {
+     const n = scenario.input.context_limit;
+     const rounds = scenario.input.max_tool_rounds;
++    const subagent = scenario.input.subagent;
+     return {
+       ...(n ? { TCODE_CONTEXT_LIMIT: String(n) } : {}),
+       ...(rounds ? { TCODE_MAX_TOOL_ROUNDS: String(rounds) } : {}),
++      // 子智能体总开关（v0.6）：场景显式声明时才注入，缺省不设 = 实现默认 off
++      ...(subagent !== undefined ? { TCODE_SUBAGENT: subagent ? "on" : "off" } : {}),
+     };
+   },
+   launch(scenario, { home, env }) {
+diff --git a/conformance/lib/normalize.mjs b/conformance/lib/normalize.mjs
+index df2cb5b..e73d0bc 100644
+--- a/conformance/lib/normalize.mjs
++++ b/conformance/lib/normalize.mjs
+@@ -121,6 +121,17 @@ function providerChecks(scenario, raw) {
+         actual,
+       });
+     }
++    if (item.request_not_contains !== undefined) {
++      // 请求体（含全部消息）不含指定标记：子智能体隔离断言用（SC-011A）
++      const raw = JSON.stringify(body);
++      const hit = raw.includes(item.request_not_contains);
++      checks.push({
++        check: `request#${item.nth} 请求体不含标记`,
++        ok: !hit,
++        expected: "absent",
++        actual: hit ? "present" : "absent",
++      });
++    }
+     if (item.no_dangling_tool_calls) {
+       const ok = noDanglingToolCalls(body);
+       checks.push({
+diff --git a/conformance/run.mjs b/conformance/run.mjs
+index 13b9607..9fb1837 100644
+--- a/conformance/run.mjs
++++ b/conformance/run.mjs
+@@ -14,7 +14,7 @@ const ADAPTER_NAMES = ["typescript", "python", "go", "rust", "csharp"];
+ // E9 过渡期宽容（docs/conformance-normalization-policy.md §2 E9）：ADR-003 轮内控制点 TS 先行，
+ // 这些场景对非 TS 版本的行为差异判 ALLOW_DIFF 并引用 E9；TS 版结果不受影响，缺失运行时仍 INFRA。
+ // 复查日期 2026-11-18：届时五版应同步完毕，本清单清空。
+-const E9_TS_FIRST_PREFIXES = ["SC-005", "SC-006", "SC-007", "SC-008", "SC-009", "SC-010"];
++const E9_TS_FIRST_PREFIXES = ["SC-005", "SC-006", "SC-007", "SC-008", "SC-009", "SC-010", "SC-011"];
+ const e9Allow = (scenarioId, runtime) =>
+   E9_TS_FIRST_PREFIXES.some((p) => scenarioId.startsWith(p)) && runtime !== "typescript"
+     ? "E9（ADR-003 TS 先行，复查 2026-11-18）"
+```
+
+### B-REQ-4（2026-10-25）—— package.json test 脚本追加 B 的测试文件
+- 需求：`npm test` 的文件清单追加 8 个 B 轨测试文件（diff 如下）。合并前 npm test
+  不含它们，B 的测试用 `node --test test/subagent*.test.ts` 直跑（已全部通过）。
+- 原因：package.json 不在 B 所有权矩阵内。
+- 绕过：直跑单文件。
+- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+
+```diff
+diff --git a/impls/typescript/package.json b/impls/typescript/package.json
+index 697b858..81664b0 100644
+--- a/impls/typescript/package.json
++++ b/impls/typescript/package.json
+@@ -13,7 +13,7 @@
+   "scripts": {
+     "start": "node bin/tcode.js",
+     "check": "tsc --noEmit",
+-    "test": "node --test --test-concurrency=1 test/automation.test.ts test/session-cwd.test.ts test/persist.test.ts test/edit.test.ts test/context.test.ts test/registry.test.ts test/netguard.test.ts test/events.test.ts test/eventsjsonl.test.ts test/ablation.test.ts test/middleware.test.ts test/limits.test.ts test/loop.test.ts test/toolargs.test.ts test/compact.test.ts test/approval.test.ts test/write-trust.test.ts test/atrefs.test.ts test/signal.test.ts test/pathguard.test.ts test/bash-timeout.test.ts test/planmode.test.ts test/patch.test.ts test/diff.test.ts test/retry.test.ts test/systemprompt.test.ts test/web.test.mjs test/web-mcp.test.mjs test/web-model.test.mjs test/web-context.test.mjs test/web-projects.test.mjs test/web-profiles.test.mjs test/web-git.test.mjs test/web-automation.test.mjs",
++    "test": "node --test --test-concurrency=1 test/automation.test.ts test/session-cwd.test.ts test/persist.test.ts test/edit.test.ts test/context.test.ts test/registry.test.ts test/netguard.test.ts test/events.test.ts test/eventsjsonl.test.ts test/ablation.test.ts test/middleware.test.ts test/limits.test.ts test/loop.test.ts test/toolargs.test.ts test/compact.test.ts test/approval.test.ts test/write-trust.test.ts test/atrefs.test.ts test/signal.test.ts test/pathguard.test.ts test/bash-timeout.test.ts test/planmode.test.ts test/patch.test.ts test/diff.test.ts test/retry.test.ts test/systemprompt.test.ts test/subagent.test.ts test/subagent-context.test.ts test/subagent-permission.test.ts test/subagent-budget.test.ts test/subagent-cancel.test.ts test/subagent-parallel.test.ts test/subagent-result.test.ts test/subagent-events.test.ts test/web.test.mjs test/web-mcp.test.mjs test/web-model.test.mjs test/web-context.test.mjs test/web-projects.test.mjs test/web-profiles.test.mjs test/web-git.test.mjs test/web-automation.test.mjs",
+     "test:web": "node --test test/web.test.mjs test/web-mcp.test.mjs test/web-model.test.mjs test/web-context.test.mjs test/web-projects.test.mjs test/web-profiles.test.mjs test/web-git.test.mjs test/web-automation.test.mjs",
+     "test:ui": "node --test test/web-ui.test.mjs",
+     "smoke": "node test/smoke.mjs"
+```

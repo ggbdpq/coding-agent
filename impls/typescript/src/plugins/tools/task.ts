@@ -24,6 +24,15 @@ export interface TaskWiring {
   availableTools?: () => ToolDef[];
 }
 
+/**
+ * 交互壳注入原始审批询问的槽位（B-REQ-2 的最小接缝）：交互壳（repl/web）在自己
+ * 的 ask 建好后赋值，task 工具经 wiring.ask 转发到这里。进程内单壳、槽位在
+ * main.ts 注册 task 之前由壳填充；exec 不填充 → 子 Agent 需审批工具直接拒绝。
+ */
+export const subagentApprovalSlot: {
+  ask?: (req: PermissionRequest) => Promise<PermissionDecision>;
+} = {};
+
 /** 参数校验：非法入参返回错误文本（不派生、不占模型轮次之外的开销） */
 function parseSpec(args: Record<string, unknown>): SubagentSpec | string {
   const description = args.description;
@@ -107,7 +116,7 @@ export function createTaskTool(wiring: TaskWiring): ToolDef {
           : [...wiring.app.registry.tools(), ...(wiring.app.mcpTools?.() ?? [])],
         app: wiring.app,
         ...(signal ? { signal } : {}),
-        ...(wiring.ask ? { ask: wiring.ask } : {}),
+        ...(wiring.ask ? { ask: wiring.ask } : { ask: (req) => subagentApprovalSlot.ask?.(req) ?? Promise.resolve('deny' as const) }),
         parentCallId: wiring.parentCallId?.() ?? fallbackCallId(),
       };
       let result: SubagentResult;
