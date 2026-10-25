@@ -6,11 +6,11 @@
 """
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
+from pcode.core.toolargs import parse_tool_args, tool_args_error_text
 from pcode.kernel.plugin import ToolDef
 from pcode.kernel.registry import to_schemas
 from pcode.kernel.types import ChatClient, ChatMessage, ChatOptions
@@ -36,6 +36,8 @@ class TurnDeps:
     # 工具回调带 call_id（turn 层据此发 tool_call/tool_result 事件）
     on_tool_call: Callable[[str, str, dict[str, Any]], None] | None = None
     on_tool_result: Callable[[str, str, str, int], None] | None = None
+    # WP3/R4：参数校验失败/未知工具事件；发生时工具不执行、tool 消息为固定话术
+    on_tool_error: Callable[[str, str, str, str], None] | None = None
 
 
 def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
@@ -43,7 +45,9 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
 
     for _round in range(MAX_TOOL_ROUNDS):
         opts = ChatOptions(tools=schemas, on_text=deps.on_text, on_usage=deps.on_usage)
-        message = deps.provider.chat(messages, opts)['message']
+        result = deps.provider.chat(messages, opts)
+        message = result['message']
+        finish_reason = result.get('finish_reason')
         messages.append(message)
         tool_calls = message.get('tool_calls') or []
         if not tool_calls:
@@ -51,14 +55,6 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
 
         for call in tool_calls:
             name = call['function']['name']
-            args: dict[str, Any] = {}
-            try:
-                parsed = json.loads(call['function']['arguments'] or '{}')
-                if isinstance(parsed, dict):
-                    args = parsed
-            except json.JSONDecodeError:
-                # 参数不是合法 JSON：不在这里报错，落下去让工具名的"错误"文本纠正模型
-                pass
             tool = next((t for t in deps.tools if t.name == name), None)
             if tool is None:
                 messages.append(
@@ -71,7 +67,25 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
                         ),
                     }
                 )
+                if deps.on_tool_error:
+                    deps.on_tool_error(
+                        call['id'],
+                        name,
+                        'unknown_tool',
+                        f"未知工具 {name}，可用工具：{', '.join(t.name for t in deps.tools)}",
+                    )
                 continue
+            # WP3/R4：非法/截断/缺字段的参数不再静默变 {}——不执行工具，固定话术回灌 + tool_error 事件
+            # （事件规范 R5：未知工具不发任何事件；tool_call 事件只在参数解析通过后发出）
+            parsed_result = parse_tool_args(call['function']['arguments'], tool.parameters, finish_reason)
+            if not parsed_result['ok']:
+                raw_args = call['function']['arguments'] or ''
+                text = tool_args_error_text(tool.name, raw_args, parsed_result, tool.parameters)
+                messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': text})
+                if deps.on_tool_error:
+                    deps.on_tool_error(call['id'], tool.name, parsed_result['kind'], parsed_result['detail'])
+                continue
+            args: dict[str, Any] = parsed_result['args']
             # Plan Mode（只读规划）：写类工具拒绝执行，引导模型产出计划。
             # 判定在白名单与权限询问之前；getattr 对齐 tcode 的 optional chaining
             # （deps.app?.planMode），测试的最小 App 替身可以不带该字段。

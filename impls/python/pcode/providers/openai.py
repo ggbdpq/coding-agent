@@ -12,12 +12,31 @@ import urllib.request
 from typing import Any
 
 from pcode.kernel.plugin import ProviderPlugin, define_plugin
-from pcode.kernel.types import ChatMessage, ChatOptions, CompletionResult, ToolCall
+from pcode.kernel.types import (
+    ChatMessage,
+    ChatOptions,
+    CompletionResult,
+    FinishReason,
+    ToolCall,
+)
 from pcode.providers.retry import RetryableError, with_retry
 from pcode.providers.sse import sse_data
 
 # socket 超时：约束连接与每次读块；流式生成中只要块间隔不超时即可长时间接收
 _TIMEOUT_SEC = 300
+
+
+def map_openai_finish_reason(raw: str | None) -> FinishReason:
+    """WP3：openai finish_reason → 归一化 FinishReason（映射表见 specs/provider.md；未知值落 unknown 不报错）。"""
+    if raw == 'stop':
+        return 'stop'
+    if raw in ('tool_calls', 'function_call'):
+        return 'tool_calls'
+    if raw == 'length':
+        return 'length'
+    if raw == 'content_filter':
+        return 'content_filter'
+    return 'unknown'
 
 
 class OpenAIProvider:
@@ -72,6 +91,7 @@ class OpenAIProvider:
         # 流式增量装配：正文直接累加；工具调用按 index 分槽拼装碎片
         content = ''
         calls: dict[int, dict[str, str]] = {}
+        finish = ''
         try:
             for data in sse_data(resp):
                 if data == '[DONE]':
@@ -91,6 +111,10 @@ class OpenAIProvider:
                 choices = chunk.get('choices') or []
                 if not choices:
                     continue
+                # WP3：流中可能多次出现 finish_reason，取最后一个非空值
+                choice_finish = choices[0].get('finish_reason')
+                if choice_finish:
+                    finish = choice_finish
                 delta = choices[0].get('delta') or {}
                 text = delta.get('content')
                 if text:
@@ -122,7 +146,7 @@ class OpenAIProvider:
         message: ChatMessage = {'role': 'assistant', 'content': content or None}
         if tool_calls:
             message['tool_calls'] = tool_calls
-        return {'message': message}
+        return {'message': message, 'finish_reason': map_openai_finish_reason(finish)}
 
 
 plugin = define_plugin(

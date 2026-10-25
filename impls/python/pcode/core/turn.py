@@ -19,6 +19,7 @@ from pcode.kernel.types import (
     Compact,
     TextDelta,
     ToolCallEvent,
+    ToolError,
     ToolResult,
     Trimmed,
     TurnEnd,
@@ -85,6 +86,10 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
                         summary=result.split('\n')[0],
                         ms=ms,
                     )
+                ),
+                # WP3/R4：参数校验失败/未知工具事件（工具不执行，固定话术回灌）
+                on_tool_error=lambda call_id, name, kind, detail: emit(
+                    ToolError(call_id=call_id, name=name, kind=kind, detail=detail)
                 ),
             ),
         )

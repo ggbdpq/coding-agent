@@ -49,6 +49,15 @@ class ChatMessage(TypedDict):
 
 class CompletionResult(TypedDict):
     message: ChatMessage
+    # 归一化结束原因（agent-loop R4 / WP3）：providers 填充；缺省视为 'unknown'，旧假 provider 无需修改
+    finish_reason: NotRequired['FinishReason']
+
+
+# 归一化的结束原因：openai finish_reason / anthropic stop_reason 都映射到这里（映射表见 specs/provider.md）
+FinishReason = Literal['stop', 'tool_calls', 'length', 'content_filter', 'unknown']
+
+# 工具参数错误的分类（agent-loop R4：参数非法不再静默变 {}）
+ToolErrorKind = Literal['invalid_args', 'truncated_args', 'unknown_tool', 'schema_mismatch']
 
 
 @dataclass
@@ -138,6 +147,17 @@ class ToolResult:
 
 
 @dataclass
+class ToolError:
+    """参数校验失败/未知工具（agent-loop R4）：发生时工具不执行、tool 消息为固定话术。"""
+
+    call_id: str
+    name: str
+    kind: ToolErrorKind
+    detail: str
+    type: ClassVar[str] = 'tool_error'
+
+
+@dataclass
 class Permission:
     """权限确认请求（契约占位：壳可直接渲染，闸门回调仍走 check）。"""
 
@@ -188,6 +208,7 @@ AgentEvent = (
     | TextDelta
     | ToolCallEvent
     | ToolResult
+    | ToolError
     | Permission
     | Trimmed
     | Compact

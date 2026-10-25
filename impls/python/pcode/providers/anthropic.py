@@ -17,6 +17,7 @@ from pcode.kernel.types import (
     ChatMessage,
     ChatOptions,
     CompletionResult,
+    FinishReason,
     ToolCall,
     ToolSchema,
 )
@@ -27,6 +28,19 @@ ANTHROPIC_VERSION = '2023-06-01'
 DEFAULT_MAX_TOKENS = 8192
 
 _TIMEOUT_SEC = 300
+
+
+def map_anthropic_stop_reason(raw: str | None) -> FinishReason:
+    """WP3：anthropic stop_reason → 归一化 FinishReason（映射表见 specs/provider.md；未知值落 unknown 不报错）。"""
+    if raw in ('end_turn', 'stop_sequence'):
+        return 'stop'
+    if raw == 'tool_use':
+        return 'tool_calls'
+    if raw == 'max_tokens':
+        return 'length'
+    if raw == 'refusal':
+        return 'content_filter'
+    return 'unknown'
 
 
 def to_anthropic_request(
@@ -141,6 +155,7 @@ class AnthropicProvider:
         # 事件装配：text_delta 累加正文；tool_use 块按 index 收 input_json_delta 碎片
         text = ''
         tool_blocks: dict[int, dict[str, str]] = {}
+        stop = ''
         try:
             for data in sse_data(resp):
                 try:
@@ -149,6 +164,9 @@ class AnthropicProvider:
                     continue
                 if ev.get('type') == 'error':
                     raise RuntimeError(f"流内错误：{(ev.get('error') or {}).get('message') or data}")
+                # message_delta 携带收尾 stop_reason（WP3：流中多次出现取最后一个非空值）
+                if ev.get('type') == 'message_delta' and (ev.get('delta') or {}).get('stop_reason'):
+                    stop = ev['delta']['stop_reason']
                 if ev.get('type') == 'content_block_start':
                     block = ev.get('content_block') or {}
                     if block.get('type') == 'tool_use':
@@ -203,7 +221,7 @@ class AnthropicProvider:
         message: ChatMessage = {'role': 'assistant', 'content': text or None}
         if tool_calls:
             message['tool_calls'] = tool_calls
-        return {'message': message}
+        return {'message': message, 'finish_reason': map_anthropic_stop_reason(stop)}
 
 
 plugin = define_plugin(
