@@ -119,3 +119,25 @@
   web renderLog switch 不匹配即跳过），本草案已用 tcode 单测锁定。
 - **TurnEndReason 不新增取值**：到达上限后仍以 `completed` 结束，原因由
   `limit` 事件表达。
+
+## JSONL 导出（v0.6 增补，2026-10-25，已采纳）
+
+一句话：`exec` 壳的追加写消费者——每行一个 JSON 对象，事件原样展开加四个
+导出字段；只加导出，不改生产者（本质约束 2 不受影响）。规范锚：ADR-006
+（评测运行器依赖此导出采集指标）。
+
+- **R10 触发方式**：`tcode exec "任务" --events-jsonl <path>`；仅 `exec` 壳实现。
+- **R11 行格式**：`{ ...AgentEvent, ts, session_id, depth, parent_call_id }`——
+  AgentEvent 字段原样展开在前，四个导出字段固定在后（事件自身字段不可覆盖
+  导出契约字段）。`ts` 为 ISO 8601 本机时间；`session_id` 取会话文件名；
+  `depth` 主 Agent=0、子智能体=1；`parent_call_id` 主 Agent=null、子智能体=
+  派生它的 task 调用 call_id。
+- **R12 追加写**：文件按行追加，不截断已有内容；每个事件恰一行、一行恰一个
+  合法 JSON 对象。usage 事件（R6）随之逐行落盘——评测的成本口径以
+  provider usage 为准（ADR-006）。
+- **R13 消费方**：评测运行器（evals/）与审计；壳内渲染（stdout）不受影响。
+  Python 对齐同一行格式，逐字段同构（A7 任务）。
+
+反例：导出器反向拼装/改写事件字段；一行多个事件或跨行 JSON；
+省略 usage 行导致成本口径缺失；`--events-jsonl` 在非 exec 壳生效（本条契约
+只承诺 exec，web/repl 不提供）。

@@ -23,7 +23,8 @@ spec 链接，原始权威文件保留在各 spec 头部。写作纪律见
 | Context | 轮前治理：估算 ceil(字符/3)+8、80% 触发 /compact（尾部保留）、超限退 trim | **[context.md](context.md)**（正文 v1，2026-09-27） |
 | Permission | 三态闸门（allow/deny/always）、写白名单、审批策略 normal/never | **[permission.md](permission.md)**（正文 v1，2026-09-27） |
 | Provider | 双协议自动识别（BASE_URL 含 /anthropic）、手写 SSE、重试仅首字节前 | **[provider.md](provider.md)**（正文 v1，2026-09-27） |
-| Event | AgentEvent 判别联合、终态原因、usage 事件 | **[event.md](event.md)**（正文 v1，2026-09-27） |
+| Event | AgentEvent 判别联合、终态原因、usage 事件、JSONL 导出 | **[event.md](event.md)**（正文 v1，2026-09-27；JSONL 导出 v0.6 增补） |
+| Subagent | task 工具派生：上下文隔离、权限交集、预算、取消级联、结构化结果 | **[subagent.md](subagent.md)**（**draft**，2026-10-25，ADR-005） |
 
 写作约定：
 
@@ -33,3 +34,19 @@ spec 链接，原始权威文件保留在各 spec 头部。写作纪律见
    `conformance/` 套件为准（[ADR-002](../docs/adr/ADR-002-可执行一致性层.md)）——
    spec 变更后：conformance 全绿 + 五版冒烟全绿。
 3. 一个主题一个文件（`agent-loop.md` 等），写完一个在索引表里把"权威出处"换成 spec 链接。
+
+## 附录：消融开关契约（v0.6 Z7，2026-10-25）
+
+评测消融（ADR-006）只经环境变量开关配置实现，默认值 = v0.5 现行为，
+非法值报错不静默（与 TCODE_APPROVAL 同模式）。TS 解析在 `kernel/config.ts`
+（`Config.ablation`），消费接线：E1 → `core/turn.ts` 轮内治理中间件挂载；
+E2 → `core/compact.ts` 摘要转写模式。planFirst / subagent 为契约预留字段，
+接线分别在 E4 编排与 I3 集成完成，此前解析但不生效。
+
+| 环境变量 | 取值 | 默认 | 语义 | 消费 |
+| --- | --- | --- | --- | --- |
+| `TCODE_MIDTURN_GOVERNANCE` | `on`/`off` | `on` | `off` 关闭**每次模型调用前**的轮内治理（轮前治理保留） | E1 |
+| `TCODE_COMPACT_SUMMARY` | `full`/`counts` | `full` | `counts` 压缩转写降为条数统计（不含工具名/参数/结果原文） | E2 |
+| `TCODE_MAX_TOOL_ROUNDS` | 正整数 | 40 | 轮次上限（v0.5 已有） | E3 |
+| `TCODE_PLAN_FIRST` | `off`/`on` | `off` | 先规划再执行的评测编排；语义见 ADR-006 | E4（预留） |
+| `TCODE_SUBAGENT` | `off`/`on` | `off` | 子智能体总开关；I3 接线前恒不生效 | E5（预留） |
