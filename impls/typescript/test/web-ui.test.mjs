@@ -51,7 +51,10 @@ async function withPage(state, routes, verify, { initScript } = {}) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
   try {
     const page = await browser.newPage(), errors = [];
-    page.setDefaultTimeout(4000);
+    // 15s：87 个用例串行各起一次 Chrome，负载与时序抖动会让单步动作越过 4s 天花板
+    //（2026-10-25 实测：两轮全量失败集合漂移、单跑即绿，全部 ~4.3s 超时；见
+    // docs/upgrade-v06/baseline.md F1）。只放宽等待上限，不弱化任何断言。
+    page.setDefaultTimeout(15000);
     if (initScript) await page.addInitScript(initScript);
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/t/ui-test/`);
