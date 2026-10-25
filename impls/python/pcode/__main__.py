@@ -8,8 +8,10 @@ import argparse
 import json
 import os
 import sys
+import time
 
 from pcode.core.atrefs import capped_read, expand_at_refs
+from pcode.core.eventsjsonl import EventsJsonlSession, create_events_jsonl_sink
 from pcode.core.session import SessionStore
 from pcode.core.systemprompt import build_system_prompt
 from pcode.core.turn import TurnHooks, run_user_turn
@@ -49,6 +51,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help='启动时恢复最近一次会话',
     )
     parser.add_argument(
+        '--events-jsonl',
+        dest='events_jsonl',
+        metavar='<path>',
+        default=None,
+        help='exec 模式把事件流逐行追加写入该文件（评测/审计用）',
+    )
+    parser.add_argument(
         '--version', action='version', version=f'%(prog)s v{VERSION}', help='显示版本'
     )
     return parser
@@ -66,7 +75,7 @@ def _resume_latest_session(app: App) -> None:
     print(f'已恢复最近会话（{len(loaded)} 条消息）。')
 
 
-def _run_exec(app: App, task_args: list[str]) -> int:
+def _run_exec(app: App, task_args: list[str], events_jsonl_path: str | None = None) -> int:
     """无交互模式：单任务跑完一轮即退出。返回进程退出码（0=完成 / 1=出错）。"""
     if not app.yolo.value:
         print(
@@ -79,11 +88,22 @@ def _run_exec(app: App, task_args: list[str]) -> int:
         print('exec 需要任务描述：pcode exec "任务"', file=sys.stderr)
         return 1
 
+    # 事件 JSONL 导出（specs/event.md R10–R13）：只在 exec 壳订阅侧追加写，不改生产者
+    events_sink = None
+    if events_jsonl_path:
+        session_id = getattr(app.store, 'current_id', None) or f'exec-{int(time.time() * 1000)}'
+        events_sink = create_events_jsonl_sink(
+            os.path.abspath(os.path.expanduser(events_jsonl_path)),
+            EventsJsonlSession(id=str(session_id)),
+        )
+
     failed = False
 
     def render(ev: AgentEvent) -> None:
         """事件 → 纯文本行：无交互环境没有颜色和交互，只留可读的过程日志。"""
         nonlocal failed
+        if events_sink is not None:
+            events_sink(ev)
         match ev:
             case TextDelta(delta=delta):
                 sys.stdout.write(delta)
@@ -149,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
             _resume_latest_session(app)
 
         if shell_name == 'exec':
-            sys.exit(_run_exec(app, task_args))
+            sys.exit(_run_exec(app, task_args, events_jsonl_path=args.events_jsonl))
 
         if extra:
             print(f'提示：忽略多余参数：{" ".join(extra)}')

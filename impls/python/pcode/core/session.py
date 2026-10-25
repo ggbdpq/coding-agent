@@ -27,6 +27,11 @@ class SessionStore:
         os.makedirs(self._root, exist_ok=True)
         self._file_path: str | None = None
 
+    @property
+    def current_id(self) -> str | None:
+        """当前会话 id = 会话文件名（events-jsonl 导出的 session_id 出口）。"""
+        return Path(self._file_path).name if self._file_path is not None else None
+
     def _is_inside_dir(self, target: str) -> bool:
         """目录边界校验：目标必须是本目录本身或本目录的直接/间接子路径。"""
         return target == self._root or target.startswith(self._root + os.sep)
