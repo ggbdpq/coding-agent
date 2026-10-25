@@ -16,7 +16,11 @@ export default {
   },
   scenarioEnv(scenario) {
     const n = scenario.input.context_limit;
-    return n ? { PCODE_CONTEXT_LIMIT: String(n) } : {};
+    const rounds = scenario.input.max_tool_rounds;
+    return {
+      ...(n ? { PCODE_CONTEXT_LIMIT: String(n) } : {}),
+      ...(rounds ? { PCODE_MAX_TOOL_ROUNDS: String(rounds) } : {}),
+    };
   },
   launch(scenario, { home, env }) {
     env.PYTHONPATH = join(IMPLS, "python");
