@@ -9,12 +9,21 @@
 ## What is this
 
 - `specs/` 是唯一事实源（SSOT）：Agent Loop / Tool Protocol / Permission / Context /
-  Provider / Event / Session 七篇行为规范，每篇含本质约束、语言中立规则与反例清单。
-- `impls/` 是同一规范的五种语言表达：TypeScript / Python / Go / Rust / C#，
-  全部对齐 v0.5.0 能力线（九工具、权限三态闸门、40 轮熔断、双协议、Plan Mode、
-  apply_patch 预验后批量补丁、统一事件模型）。
+  Provider / Event / Session 七篇行为规范（另有 Subagent 草案），每篇含本质约束、
+  语言中立规则与反例清单。
+- `impls/` 是同一规范的多语言表达，**分层实现**（[ADR-004](docs/adr/ADR-004-实现分层.md)）：
+  **TypeScript（tcode）与 Python（pcode）是一等实现（Tier 1）**，对齐 ADR-003 能力线
+  （每次模型调用前的上下文治理、非法/截断参数识别、四态权限、轮次上限事件、
+  逐条落盘 + 断尾修复、`--events-jsonl` 事件导出）；**Go / Rust / C# 冻结在
+  v0.5 能力线（Tier 2）**——冻结可逆，恢复同步按
+  [five-lang-sync.md](docs/arch-refactor/five-lang-sync.md) 清单执行。
+  子智能体（`task` 工具）本轮仅在 TS 实现（[ADR-005](docs/adr/ADR-005-子智能体语义.md)）。
 - `conformance/` 是规范的机器执行面：同一 scenario 驱动五个 runtime，归一化后跨版比对，
-  输出 PASS / ALLOW_DIFF / DRIFT。
+  输出 PASS / ALLOW_DIFF / DRIFT。Tier 1 跑全部场景；Tier 2 的非冻结场景差异按
+  E9 过渡政策登记 ALLOW_DIFF，不允许静默跳过。
+- `evals/` 是效果评测框架（[ADR-006](docs/adr/ADR-006-评测协议.md)）：30 个合成代码
+  任务 × 指标（成功率/轮次/Token/成本/P95）× 消融矩阵 E1–E6，离线先行、真实模型
+  运行前估算费用；报告入 `evals/reports/`。
 
 ## Architecture
 
@@ -41,7 +50,10 @@ Executable Conformance (conformance/)
 
 ## Conformance Evidence
 
-以下场景验证三条 Agent 生命周期边界；SC-001、SC-002A/B/C/D 已 frozen，SC-004-A 尚待红操演练：
+以下场景验证三条 Agent 生命周期边界；SC-001、SC-002A/B/C/D 已 frozen。完整场景集
+16 个：SC-005～SC-010（轮内治理/参数校验/轮次上限/scoped 权限/崩溃恢复，ADR-003 能力线）
+已在 TS 与 Python 双实现通过；SC-011A/B/C（子智能体隔离/权限不升级/取消级联）draft、
+仅 TS 可达；SC-004-A 尚待红操演练冻结：
 
 | Scenario | 边界 | 断言要点 |
 | --- | --- | --- |
@@ -101,16 +113,33 @@ coding-agent/
 └── references/history/  # 并仓前独立历史 git bundle 存档
 ```
 
-## 共同约定（v0.5 能力线）
+## 行为约定（Tier 1 现状）
 
 - 行为规格：九工具（read/write/edit/bash/glob/grep/todo/web_fetch/apply_patch，
-  web_fetch 带 SSRF 三道闸）、权限三态闸门（allow/deny/always，`allowWriteDirs` 白名单内
-  免确认）、40 轮熔断、双协议（OpenAI 兼容 + Anthropic，按 BASE_URL 含 `/anthropic` 识别）。
-- 统一事件模型：AgentEvent（turn_start/user/text_delta/tool_call/tool_result/trimmed/
-  usage/turn_end+终态原因），turn 唯一生产者，壳只订阅渲染。
-- 上下文治理：估算超预算 80% 先 /compact（保留最近 4 条原文），仍超限退裁剪。
+  web_fetch 带 SSRF 三道闸）、**四态权限**（allow / deny / always / scoped「本会话
+  允许此类」；复合 shell 命令不可 scoped）、轮次上限可配（缺省 40，触发先发
+  `limit` 事件再强制总结）、双协议（OpenAI 兼容 + Anthropic，按 BASE_URL 含
+  `/anthropic` 识别）。
+- 统一事件模型：AgentEvent（turn_start/user/text_delta/tool_call/tool_result/
+  permission/trimmed/compact/context_edit/tool_error/limit/usage/turn_end+终态原因），
+  turn 唯一生产者，壳只订阅渲染；`exec --events-jsonl <path>` 逐行导出
+  （specs/event.md R10–R13）。
+- 上下文治理：轮前 + **每次模型调用前**执行"清理旧工具输出 → 压缩 → 裁剪"
+  （阈值 context_limit × 80%，压缩摘要保留工具名与参数/结果片段，同轮最多压缩 2 次）。
+- 非法/截断的工具参数不再静默变 `{}`：拒绝执行、回灌固定话术并发 `tool_error`
+  事件（`finish_reason=length` 视为截断）。
+- 会话：每产生一条消息即落盘，加载时修复断尾（悬空 tool_call 补占位）。
 - Plan Mode：`/plan` 只读规划，写类工具在权限闸门之前被拒并引导产出计划。
 - 无交互模式：`exec "任务"`（须 --yolo），退出码携带成败；@文件引用；审批策略
   normal|never。
 - 配置目录各自独立（~/.tcode 等）；会话 JSONL schema 五版通用。
-- 修 bug 请对照笔记查其余版本的对应模块——一份修，五份同步（conformance 会替你盯住）。
+- 修 bug 请对照笔记查其余版本的对应模块——Tier 1 一份修、TS/Python 两版同步
+  （conformance 会替你盯住）；Tier 2 冻结，恢复同步按 five-lang-sync.md 清单排期。
+
+## Subagent（TS 实现，draft）
+
+`task` 工具派生上下文隔离的子智能体（[specs/subagent.md](specs/subagent.md)、
+[ADR-005](docs/adr/ADR-005-子智能体语义.md)）：不继承父会话消息、有效工具集 =
+声明集 ∩ 父当前可用集合（权限只降不升）、独立预算（轮次/Token/墙钟）、取消级联、
+只读子任务 ≤3 并行、结构化结果回传；`TCODE_SUBAGENT=on` 启用，默认 off 行为不变。
+一致性场景 SC-011A/B/C（draft）覆盖隔离、权限不升级与取消级联。

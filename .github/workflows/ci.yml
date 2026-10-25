@@ -102,7 +102,7 @@ jobs:
         run: pnpm run test:ui
 
   conformance:
-    name: conformance suite (4 scenarios × 5 runtimes)
+    name: conformance suite (16 scenarios × 5 runtimes · Tier1 full / Tier2 frozen v0.5)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
