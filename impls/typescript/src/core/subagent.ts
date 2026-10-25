@@ -19,6 +19,12 @@ export const READONLY_DEFAULT_TOOLS = ['read', 'glob', 'grep', 'web_fetch'] as c
 /** 子 Agent 独立预算缺省值（§4 R1）：maxRounds=8；maxTokens/timeoutMs 0=不限 */
 export const DEFAULT_SUBAGENT_BUDGET: SubagentBudget = { maxRounds: 8, maxTokens: 0, timeoutMs: 0 };
 
+/** summary 截断上限（§6 R2 定稿：2000 字符） */
+export const MAX_SUMMARY_CHARS = 2000;
+
+/** findings 最多条数（§6 R5：最终回复的 "- " 列表行） */
+const MAX_FINDINGS = 10;
+
 /** task 工具名：子 Agent 的工具列表恒不含它（深度上限 1，§1 R2） */
 export const TASK_TOOL_NAME = 'task';
 
@@ -112,6 +118,9 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
   let modelCalls = 0;
   let tokenLimitHit = false;
   let roundsLimitSeen = false;
+  // §6 R5：files_touched = 写类工具调用参数中的 file_path 去重（bash 不解析，登记口径）
+  const filesTouched: string[] = [];
+  const toolByName = new Map(tools.map((t) => [t.name, t]));
 
   // §4 R3：Token 到限——当前轮执行完后不再发起下一轮（beforeModel 判定跳强制总结）。
   // 事件词汇 limit.kind 无 tokens 取值（B-REQ-1 口径），不发 limit 事件，由 status 承载。
@@ -136,6 +145,15 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
         modelCalls++;
         usage.prompt_tokens += u.prompt_tokens;
         usage.completion_tokens += u.completion_tokens;
+      },
+      onToolCall: (_callId, name, args) => {
+        // §6 R5：写类工具的 file_path 记入 files_touched（执行前记录，被拒绝的声明不记——
+        // onToolCall 在执行前发出，需配合 outcome；简化口径：声明即记，见 B-REQ-1 §6 R5）
+        const tool = toolByName.get(name);
+        const p = args.file_path;
+        if (tool?.needsPermission && typeof p === 'string' && p && !filesTouched.includes(p)) {
+          filesTouched.push(p);
+        }
       },
       onEvent: (ev) => {
         if (ev.type === 'limit') roundsLimitSeen = true; // §4 R2：轮次到限（agentloop 既有事件）
@@ -163,20 +181,34 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
   }
   if (status === 'ok' && (roundsLimitSeen || tokenLimitHit)) status = 'limit';
 
-  // §6 R2：summary = 最终回复首行；error 携带错误要点；cancelled/timeout = 已完成部分结论
-  const finalText = [...messages].reverse().find((m) => m.role === 'assistant' && m.content)?.content ?? '';
+  // §6 R2：summary = 最终回复首行（截断 2000）；error 携带错误要点；
+  // cancelled/timeout = 已完成部分结论
+  const finalMsg = [...messages].reverse().find((m) => m.role === 'assistant' && m.content);
+  const finalText = String(finalMsg?.content ?? '');
+  const firstLine = finalText.split('\n')[0] || '';
   const summary =
     status === 'error'
       ? `子任务出错：${errorMessage}`
-      : status === 'timeout' || status === 'cancelled'
-        ? String(finalText).split('\n')[0] || `（${status === 'timeout' ? '超时' : '取消'}中止：已完成 ${modelCalls} 次模型调用）`
-        : String(finalText).split('\n')[0] || '（子智能体没有输出总结）';
+      : status === 'timeout'
+        ? firstLine || `（超时中止：已完成 ${modelCalls} 次模型调用）`
+        : status === 'cancelled'
+          ? firstLine || `（取消中止：已完成 ${modelCalls} 次模型调用）`
+          : firstLine || '（子智能体没有输出总结）';
+  const truncated = summary.slice(0, MAX_SUMMARY_CHARS);
+
+  // §6 R5：findings = 最终回复中 "- " 开头的列表行（去 "- " 前缀与空白，最多 10 条）
+  const findings = finalText
+    .split('\n')
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice(2).trim())
+    .filter((line) => line.length > 0)
+    .slice(0, MAX_FINDINGS);
 
   const result: SubagentResult = {
     status,
-    summary,
-    findings: [],
-    files_touched: [],
+    summary: truncated,
+    findings,
+    files_touched: filesTouched,
     usage: { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens },
     effective_tools: tools.map((t) => t.name), // §6 R5：收窄后的有效集进审计
   };
