@@ -12,8 +12,8 @@ export interface ScriptStep {
   usage?: { prompt_tokens: number; completion_tokens: number };
   /** 抛错模拟 provider 故障（不重试语义的反例用） */
   throw?: Error;
-  /** 挂起 promise（取消/超时反例用；abort 时 reject AbortError） */
-  hang?: { signalToAbort?: AbortSignal };
+  /** 挂起请求直到调用方传入的 signal 中止（取消/超时反例用） */
+  hang?: boolean;
 }
 
 export interface RecordedCall {
@@ -38,9 +38,16 @@ export function scriptedProvider(steps: ScriptStep[]) {
       if (!step) throw new Error(`剧本步数不足：第 ${n} 次请求无剧本`);
       if (step.throw) throw step.throw;
       if (step.hang) {
-        await new Promise<never>((resolve, reject) => {
-          const signal = step.hang?.signalToAbort;
-          if (signal) signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+        const signal = opts?.signal;
+        if (!signal || signal.aborted) {
+          throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+        }
+        await new Promise<never>((_, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })),
+            { once: true }
+          );
         });
       }
       const message: ChatMessage = step.tool_calls

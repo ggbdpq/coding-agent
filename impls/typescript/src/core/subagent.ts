@@ -101,9 +101,15 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
 
   // §4 R1：独立预算（缺省字段按 DEFAULT_SUBAGENT_BUDGET），与父级轮次互不计入
   const budget: SubagentBudget = { ...DEFAULT_SUBAGENT_BUDGET, ...(spec.budget ?? {}) };
+  // §5 R2：墙钟超时——独立 controller，到点 abort；与父级信号 any 组合后级联
+  const timeoutController = new AbortController();
+  const timeoutTimer =
+    budget.timeoutMs > 0 ? setTimeout(() => timeoutController.abort(), budget.timeoutMs) : undefined;
+  const signal = deps.signal ? AbortSignal.any([deps.signal, timeoutController.signal]) : timeoutController.signal;
   // §6 R3：usage 汇总含全部模型调用（provider usage 口径，prompt/completion 分别求和）；
   // 也是 Token 预算的判定输入（§4 R3）
   const usage = { prompt_tokens: 0, completion_tokens: 0 };
+  let modelCalls = 0;
   let tokenLimitHit = false;
   let roundsLimitSeen = false;
 
@@ -124,9 +130,10 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       provider: deps.provider,
       tools,
       app: deps.app,
-      signal: deps.signal,
+      signal,
       check,
       onUsage: (u) => {
+        modelCalls++;
         usage.prompt_tokens += u.prompt_tokens;
         usage.completion_tokens += u.completion_tokens;
       },
@@ -142,15 +149,28 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       maxRounds: budget.maxRounds,
     });
   } catch (e) {
-    status = 'error';
-    errorMessage = (e as Error).message;
+    const err = e as Error;
+    if (err.name === 'AbortError') {
+      // §5 R1/R2：保留取消语义，不吞成 error。父级级联优先判 cancelled；
+      // 仅超时 controller 触发判 timeout（两者同时触发时 cancelled 胜出——父级意图优先）。
+      status = timeoutController.signal.aborted && !deps.signal?.aborted ? 'timeout' : 'cancelled';
+    } else {
+      status = 'error';
+      errorMessage = err.message;
+    }
+  } finally {
+    if (timeoutTimer !== undefined) clearTimeout(timeoutTimer); // 不给测试进程留悬挂句柄
   }
   if (status === 'ok' && (roundsLimitSeen || tokenLimitHit)) status = 'limit';
 
-  // §6 R2：summary = 最终回复首行；error 携带错误要点
+  // §6 R2：summary = 最终回复首行；error 携带错误要点；cancelled/timeout = 已完成部分结论
   const finalText = [...messages].reverse().find((m) => m.role === 'assistant' && m.content)?.content ?? '';
   const summary =
-    status === 'error' ? `子任务出错：${errorMessage}` : String(finalText).split('\n')[0] || '（子智能体没有输出总结）';
+    status === 'error'
+      ? `子任务出错：${errorMessage}`
+      : status === 'timeout' || status === 'cancelled'
+        ? String(finalText).split('\n')[0] || `（${status === 'timeout' ? '超时' : '取消'}中止：已完成 ${modelCalls} 次模型调用）`
+        : String(finalText).split('\n')[0] || '（子智能体没有输出总结）';
 
   const result: SubagentResult = {
     status,
