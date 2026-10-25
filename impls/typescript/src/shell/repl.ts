@@ -5,6 +5,7 @@ import path from 'node:path';
 import { runUserTurn } from '../core/turn.ts';
 import { expandAtRefs } from '../core/atrefs.ts';
 import { createPermissionGate } from '../core/permission.ts';
+import { subagentApprovalSlot } from '../plugins/tools/task.ts';
 import { c, ellipsis } from '../kernel/ui.ts';
 import type { AgentEvent } from '../kernel/types.ts';
 import { VERSION, type App } from '../kernel/app.ts';
@@ -24,13 +25,21 @@ export async function startRepl(app: App): Promise<void> {
       process.exit(0);
     }
   });
+  // 非 TTY（管道驱动）下 ^C 字节不触发上面的 readline 模拟：进程级 SIGINT 走同一
+  // 路由（B-REQ-2）。权限确认中 = 拒绝本次；轮进行中 = 中止本轮；空闲 = 退出。
+  process.on('SIGINT', () => {
+    if (denyConfirm) denyConfirm();
+    else if (abort) abort.abort();
+    else {
+      rl.close();
+      process.exit(0);
+    }
+  });
 
   // 权限 UI 适配：把"打印预览 + 问 y/s/n/a"接进统一闸门；确认中 Ctrl+C = 注入空行 = deny。
   // grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
   const grants = new Set<string>();
-  const gate = createPermissionGate(
-    {
-      ask: async ({ tool, preview, grantKey, grantLabel }) => {
+  const askImpl = async ({ tool, preview, grantKey, grantLabel }: { tool: string; preview: string; grantKey?: string; grantLabel?: string }) => {
         const saved = abort;
         abort = null;
         denyConfirm = () => rl.write('\n');
@@ -55,11 +64,11 @@ export async function startRepl(app: App): Promise<void> {
           denyConfirm = null;
           abort = saved;
         }
-      },
-    },
-    app.yolo,
-    grants
-  );
+    };
+  const gate = createPermissionGate({ ask: askImpl }, app.yolo, grants);
+  // 子智能体审批冒泡（B-REQ-2）：task 工具经槽位转发到本壳的同一张审批卡片；
+  // 父 yolo/grants 不经此通道下传（specs/subagent.md §3 R4）
+  subagentApprovalSlot.ask = askImpl;
 
   console.log(
     [

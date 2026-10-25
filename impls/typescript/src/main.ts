@@ -11,6 +11,7 @@ import { runUserTurn } from './core/turn.ts';
 import { expandAtRefs } from './core/atrefs.ts';
 import { SessionStore } from './core/session.ts';
 import { createEventsJsonlSink } from './core/eventsjsonl.ts';
+import createTaskTool from './plugins/tools/task.ts';
 
 const USAGE = [
   'tcode —— 极简本地优先 coding agent',
@@ -108,6 +109,27 @@ try {
     }
   }
 
+  // 子智能体接线（B-REQ-2，第 4 阶段正式合并）：TCODE_SUBAGENT=on 才注册 task——
+  // 不注册即不占工具位，既有行为逐字节不变（specs/subagent.md §1 R4）。
+  // parentCallId：壳从父流 tool_call{name:'task'} 事件捕获（工具 run 契约不带 call_id）。
+  let taskCallId: string | null = null;
+  if (config.ablation?.subagent) {
+    registry.register(
+      createTaskTool({
+        app,
+        parentCallId: () => taskCallId ?? undefined,
+        ...(eventsJsonlPath
+          ? {
+              eventsJsonl: {
+                path: path.resolve(eventsJsonlPath),
+                sessionId: (app.store as SessionStore).currentId ?? `exec-${Date.now()}`,
+              },
+            }
+          : {}),
+      })
+    );
+  }
+
   if (shellName === 'exec') {
     if (!app.yolo.value) {
       throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）');
@@ -125,6 +147,7 @@ try {
       await runUserTurn(app, task, {
         emit: (ev) => {
           eventsSink?.(ev);
+          if (ev.type === 'tool_call' && ev.name === 'task') taskCallId = ev.call_id;
           switch (ev.type) {
             case 'text_delta':
               process.stdout.write(ev.delta);
