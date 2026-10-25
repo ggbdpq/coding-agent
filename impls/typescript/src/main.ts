@@ -10,16 +10,18 @@ import { buildSystemPrompt } from './core/systemprompt.ts';
 import { runUserTurn } from './core/turn.ts';
 import { expandAtRefs } from './core/atrefs.ts';
 import { SessionStore } from './core/session.ts';
+import { createEventsJsonlSink } from './core/eventsjsonl.ts';
 
 const USAGE = [
   'tcode —— 极简本地优先 coding agent',
   '',
-  '用法：tcode [exec "任务"] [web] [--continue] [--yolo] [--approval normal|never] [--help] [--version]',
+  '用法：tcode [exec "任务"] [web] [--continue] [--yolo] [--approval normal|never] [--events-jsonl <path>] [--help] [--version]',
   '',
   '  exec "任务"  无交互执行单个任务后退出（CI/脚本用；必须配合 --yolo）',
   '  web          启动浏览器版（本地服务，打印地址后用浏览器打开）',
   '  --continue   启动时恢复最近一次会话',
   '  --yolo       跳过写文件/执行命令的逐次确认（会话内可用 /yolo 切换）',
+  '  --events-jsonl <path>  exec 模式把事件流逐行追加写入该文件（评测/审计用）',
   '  --help       显示本帮助',
   '  --version    显示版本',
   '',
@@ -37,12 +39,21 @@ if (args.includes('--version')) {
   process.exit(0);
 }
 
-// 参数规整：--approval 的值不落入位置参数
+// 参数规整：带值参数（--approval / --events-jsonl）的值不落入位置参数
 const clean: string[] = [];
+let eventsJsonlPath: string | undefined;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--approval') {
     const v = args[i + 1];
     if (v !== undefined && !v.startsWith('--')) i++;
+    continue;
+  }
+  if (args[i] === '--events-jsonl') {
+    const v = args[i + 1];
+    if (v !== undefined && !v.startsWith('--')) {
+      eventsJsonlPath = v;
+      i++;
+    }
     continue;
   }
   clean.push(args[i]);
@@ -103,10 +114,17 @@ try {
     }
     const task = expandAtRefs(rest.join(' ').trim(), cappedRead);
     if (!task) throw new Error('exec 需要任务描述：tcode exec "任务"');
+    // 事件 JSONL 导出（specs/event.md R10–R13）：只在 exec 壳订阅侧追加写，不改生产者
+    const eventsSink = eventsJsonlPath
+      ? createEventsJsonlSink(path.resolve(eventsJsonlPath), {
+          id: (app.store as SessionStore).currentId ?? `exec-${Date.now()}`,
+        })
+      : null;
     let failed = false;
     try {
       await runUserTurn(app, task, {
         emit: (ev) => {
+          eventsSink?.(ev);
           switch (ev.type) {
             case 'text_delta':
               process.stdout.write(ev.delta);
