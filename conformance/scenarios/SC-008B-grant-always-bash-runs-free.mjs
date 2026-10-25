@@ -17,7 +17,7 @@ export default {
     "permission.md#R3（always = 会话级 yolo，全局粒度）",
     "permission.md#R2（三态映射：a → always）",
   ],
-  maturity: "draft", // R3 是五版锁定契约，本臂各版都应 PASS；若漂移即 scoped 增量污染了 always 语义
+  maturity: "frozen", // 红操转红并冻结（2026-10-25）：TS 与 py 双实现各自注入最小漂移→关键 check 翻红→还原复绿；注入点、翻红明细与报告见 docs/conformance-lessons.md「I5 红操记录」
   coverage: "all",
   input: {
     entry: "repl-script",

@@ -19,7 +19,7 @@ export default {
     "context.md#R1（估算口径）",
     "context.md#修订草案（触发点=轮前+每次模型调用前；清理旧工具输出→压缩→裁剪）",
   ],
-  maturity: "draft", // ADR-003 TS 先行：非参考实现差异按 normalization-policy E9 判 ALLOW_DIFF（复查 2026-11-18）
+  maturity: "frozen", // 红操转红并冻结（2026-10-25）：TS 与 py 双实现各自注入最小漂移→关键 check 翻红→还原复绿；注入点、翻红明细与报告见 docs/conformance-lessons.md「I5 红操记录」
   coverage: "all",
   input: {
     entry: "exec",

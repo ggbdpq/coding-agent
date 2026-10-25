@@ -50,10 +50,11 @@ Executable Conformance (conformance/)
 
 ## Conformance Evidence
 
-以下场景验证三条 Agent 生命周期边界；SC-001、SC-002A/B/C/D 已 frozen。完整场景集
-16 个：SC-005～SC-010（轮内治理/参数校验/轮次上限/scoped 权限/崩溃恢复，ADR-003 能力线）
-已在 TS 与 Python 双实现通过；SC-011A/B/C（子智能体隔离/权限不升级/取消级联）draft、
-仅 TS 可达；SC-004-A 尚待红操演练冻结：
+以下场景验证三条 Agent 生命周期边界。完整场景集 16 个，**frozen 13 个**
+（SC-001、SC-002A/B/C/D、SC-004A～SC-010——后八者于 2026-10-25 以 TS 与 Python
+双实现红操演练转红后冻结，记录见
+[conformance-lessons.md](docs/conformance-lessons.md)「I5 红操记录」）；
+SC-011A/B/C（子智能体隔离/权限不升级/取消级联）draft、仅 TS 可达：
 
 | Scenario | 边界 | 断言要点 |
 | --- | --- | --- |

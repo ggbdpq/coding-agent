@@ -69,3 +69,31 @@ specs/ 七篇规范低置信区反复登记"ccode 本机无 .NET SDK，未复跑
 一致性层进入 CI 后，"本机缺 X SDK"类欠账失去存在理由：runner 所在环境（或 CI 矩阵）就是
 验证前提的常驻保证。Phase 2 设计要求：适配器声明自身环境前提，前提不满足时报**基建错误**
 （区分于行为失败），使欠账显式化、可报警。
+
+## I5 红操记录（2026-10-25，SC-004A/005/006/007/008A/008B 由红操子智能体执行，SC-009/010 由主线程补完）
+
+对 8 个 draft 场景逐个注入最小漂移并验证"保护被移除→场景转红"，还原后复绿，全部冻结。
+注入一律不提交（工作树即时还原）；每场景证据 = 注入轮报告 + 还原轮报告。
+
+| 场景 | TS 注入点 → 翻红 check | Python 注入点 → 翻红 check | 判定形态 |
+| --- | --- | --- | --- |
+| SC-004A | 移除 exec 的 --yolo 守卫 → verdict invalid_input / stderr 旗标翻 false（07-36-10-858Z） | 同左（07-36-31-622Z） | 双行 DRIFT |
+| SC-005 | 治理只在轮前跑 → 请求估算 #6~#9 超 100000（07-36-48-275Z） | 同左（07-37-07-914Z） | TS DRIFT；py 行 E9=ALLOW_DIFF |
+| SC-006 | 非法 JSON 静默变 {} → "HACKED-NOT-WRITTEN" 出现在 tool 消息（07-37-37-412Z） | 同左（07-37-53-023Z） | 同上 |
+| SC-007 | 截断分支照常执行 → "export const broken" 出现（07-39-23-162Z） | 同左（07-39-41-174Z） | 同上 |
+| SC-008A | 壳层 ask 去掉 s（scoped）应答 → 询问次数超上限（07-40-34-920Z） | 同左（07-41-15-171Z） | TS DRIFT；py E9 |
+| SC-008B | always 降级为按授权键记忆 → bash 重新询问、卡住（INFRA/timeout）（07-42-52-390Z） | 同左（07-44-25-000Z） | 双行红灯（timeout 形态） |
+| SC-009 | 忽略 TCODE_MAX_TOOL_ROUNDS → request#3 仍带 tools（07-44-51-163Z，TS DRIFT） | 忽略 PCODE_MAX_TOOL_ROUNDS（config.py 解析处）→ 同 check 翻红（08-27-14-275Z，py 行 E9） | TS DRIFT；py E9 |
+| SC-010 | 加载跳过 repairDanglingToolCalls → 占位缺失 + 悬空 tool_calls（08-28-38-244Z，TS DRIFT） | 同左（08-29-08-665Z，py 行 E9） | TS DRIFT；py E9 |
+
+还原复绿：每场景注入后 `git checkout --` 还原并复跑，行判定回到演练前状态
+（SC-010 python 行自 A3 合并后为真 PASS，非 E9 宽容）。
+
+### 阴性发现（如实登记）
+
+- SC-007 仅"忽略 finishReason=length（放开截断分支）"不翻红：剧本 raw_arguments
+  本身是非法 JSON，invalid_args 出口仍拦截并回灌含原始参数的话术（07-38-59-770Z
+  双行 PASS）。该场景真正锚定的是"截断不执行"，须同时废掉参数校验才转红。
+- 非 TS 行在 E9 前缀内的"翻红"表现为行判定 ALLOW_DIFF + 具体 check ok:false，
+  不是 DRIFT——冻结判据按 check 级翻转认定，允许 E9 形态（ADR-004 分层下
+  python 已全量同步，go/rs/cs 冻结版不参与红操）。

@@ -17,7 +17,7 @@ export default {
     "agent-loop.md#R2 修订草案（上限可配置 + limit 事件 + 强制总结不带工具）",
     "event.md#修订草案（limit 事件；TurnEndReason 不新增取值）",
   ],
-  maturity: "draft", // ADR-003 TS 先行：非参考实现差异按 normalization-policy E9 判 ALLOW_DIFF（复查 2026-11-18）
+  maturity: "frozen", // 红操转红并冻结（2026-10-25）：TS 与 py 双实现各自注入最小漂移→关键 check 翻红→还原复绿；注入点、翻红明细与报告见 docs/conformance-lessons.md「I5 红操记录」
   coverage: "all",
   input: {
     entry: "exec",
