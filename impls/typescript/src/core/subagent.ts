@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import type { ChatClient, ChatMessage } from '../kernel/types.ts';
 import type { ToolDef } from '../kernel/plugin.ts';
 import type { App } from '../kernel/app.ts';
-import { runTurn } from './agentloop.ts';
+import { runTurn, type TurnDeps } from './agentloop.ts';
+import type { PermissionDecision, PermissionRequest } from './permission.ts';
 import type { SubagentResult, SubagentSpec, SubagentStatus } from './subagent.types.ts';
 
 /** 只读缺省集（specs/subagent.md §0） */
@@ -54,6 +55,11 @@ export interface SubagentDeps {
   app?: App;
   /** 父级取消信号级联（§5 R1） */
   signal?: AbortSignal;
+  /** 交互壳的原始审批询问（§3 R3 冒泡目标，同一张审批卡片）；缺省 = 无询问通道
+   * （exec / --approval never）→ 需审批工具直接拒绝。父的 yolo/always/scoped
+   * 一律不作为子的免审依据（R4 授权不下传），应答的 always/scoped 只对本次生效、
+   * 不写回父会话授权状态。 */
+  ask?: (req: PermissionRequest) => Promise<PermissionDecision>;
   /** 本次 task 调用的 call_id（壳从父流 tool_call 事件捕获后注入，§8）；
    * 缺省自生成（登记偏差：审计中可见 task- 前缀） */
   parentCallId?: string;
@@ -71,6 +77,20 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
     { role: 'user', content: spec.prompt },
   ];
 
+  // §3 R3 冒泡：子循环的权限闸 = 父壳原始审批询问；无询问通道直接拒绝。
+  // 不复用父级 createPermissionGate（那会继承 yolo/grants 免审，违反 R4）；
+  // 白名单免审由 agentloop 的 permission 中间件先于本闸判定（deps.app 随父配置，R5）。
+  const check: TurnDeps['check'] = async (toolName, preview, grantKey) => {
+    if (!deps.ask) return false; // exec / --approval never：无询问通道 → 直接拒绝（R3）
+    const decision = await deps.ask({
+      tool: toolName,
+      preview,
+      ...(grantKey ? { grantKey, grantLabel: grantLabelFor(grantKey) } : {}),
+    });
+    // allow/always/scoped 都只放行本次调用；不写回父会话 yolo/grants（R4 细化）
+    return decision !== 'deny';
+  };
+
   let status: SubagentStatus = 'ok';
   let errorMessage: string | undefined;
   try {
@@ -79,6 +99,7 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       tools,
       app: deps.app,
       signal: deps.signal,
+      check,
     });
   } catch (e) {
     status = 'error';
@@ -96,8 +117,17 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
     findings: [],
     files_touched: [],
     usage: { prompt_tokens: 0, completion_tokens: 0 },
+    effective_tools: tools.map((t) => t.name), // §6 R5：收窄后的有效集进审计
   };
   return result;
+}
+
+/** scoped 选项文案（与 core/permission.ts grantLabelFor 同契约：UI 提示用；
+ * 语义权威在该文件，此处只为冒泡请求补齐展示字段） */
+function grantLabelFor(grantKey: string): string {
+  return grantKey.startsWith('bash:')
+    ? `本会话允许 ${grantKey.slice('bash:'.length)} 命令`
+    : `本会话允许所有 ${grantKey}`;
 }
 
 /** 接线期兜底：壳未捕获到 task 调用的 call_id 时自生成（§8 登记偏差） */

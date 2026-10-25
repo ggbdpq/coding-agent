@@ -6,12 +6,17 @@
 import { definePlugin, type ToolDef } from '../../kernel/plugin.ts';
 import type { App } from '../../kernel/app.ts';
 import { runSubagent, fallbackCallId, TASK_TOOL_NAME, type SubagentDeps } from '../../core/subagent.ts';
+import type { PermissionDecision, PermissionRequest } from '../../core/permission.ts';
 import type { SubagentBudget, SubagentResult, SubagentSpec } from '../../core/subagent.types.ts';
 
 /** task 工具的接线依赖（§8）：壳在 I3 注册时提供；测试直接构造 */
 export interface TaskWiring {
   /** 父 App：planMode / 写白名单 / registry（可用工具集缺省来源） */
   app: App;
+  /** 交互壳的原始审批询问（§3 R3 冒泡目标）；exec / --approval never 不提供
+   * （需审批工具在子 Agent 内直接拒绝）。父 yolo/always/scoped 不经此通道下传，
+   * 应答不写回父会话授权状态（见 subagent.ts 的 check 闸） */
+  ask?: (req: PermissionRequest) => Promise<PermissionDecision>;
   /** 本次 task 调用的 call_id 获取器（壳从父流 tool_call{name:'task'} 事件捕获）；
    * 返回 undefined 时运行器自生成（§8 登记偏差） */
   parentCallId?: () => string | undefined;
@@ -102,6 +107,7 @@ export function createTaskTool(wiring: TaskWiring): ToolDef {
           : [...wiring.app.registry.tools(), ...(wiring.app.mcpTools?.() ?? [])],
         app: wiring.app,
         ...(signal ? { signal } : {}),
+        ...(wiring.ask ? { ask: wiring.ask } : {}),
         parentCallId: wiring.parentCallId?.() ?? fallbackCallId(),
       };
       let result: SubagentResult;
