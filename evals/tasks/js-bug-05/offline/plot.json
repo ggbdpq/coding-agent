@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/quote.js" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/cache.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/quote.js", "old_string": "  const key = base;", "new_string": "  const key = `${base}/${quoteCurrency}`;" } } },
+    { "text": "已修复：缓存键改为 `${base}/${quoteCurrency}`，两个参数都参与键；cache.js 未改动。" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "js-bug-01",
+  "title": "分页少返回一条记录",
+  "category": "bugfix",
+  "difficulty": "easy",
+  "lang": "js",
+  "synthetic": true,
+  "description": "用户报告：src/paginate.js 的 paginate(items, page, size) 每页都少返回最后一条记录。例如 paginate([1,2,3,4], 1, 2) 应返回 [1,2]，实际只返回 [1]。请修复，保持函数签名与 CommonJS 导出不变。",
+  "constraints": ["每页恰好返回 size 条", "页码从 1 开始", "不修改 tests 目录外的导出签名"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

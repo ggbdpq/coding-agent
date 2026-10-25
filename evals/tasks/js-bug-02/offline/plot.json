@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/eligibility.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/eligibility.js", "old_string": "return age > 18;", "new_string": "return age >= 18;" } } },
+    { "text": "已修复：> 改为 >=，18 岁含边界。" }
+  ]
+}

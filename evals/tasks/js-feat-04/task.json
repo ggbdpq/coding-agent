@@ -1,0 +1,12 @@
+{
+  "id": "js-feat-04",
+  "title": "滑动窗口限流器",
+  "category": "feature",
+  "difficulty": "medium",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/ratelimit.js 新增类 RateLimiter 并导出：构造参数 (limit, windowMs)，方法 allow(now)。语义：任意 windowMs 毫秒窗口内最多放行 limit 次；now 是调用方注入的毫秒时间戳（不读系统时钟），同一时刻允许多次判断；窗口滑出后旧记录不再计数。命中返回 true，超限返回 false。",
+  "constraints": ["limit 次内返回 true", "窗口内第 limit+1 次返回 false", "时间推进超过 windowMs 后恢复放行", "时钟由 now 参数注入"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

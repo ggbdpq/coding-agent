@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/stats.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/stats.js", "old_string": "module.exports = { mean };", "new_string": "function median(nums) {\n  if (nums.length === 0) return null;\n  const sorted = [...nums].sort((a, b) => a - b);\n  const mid = Math.floor(sorted.length / 2);\n  return sorted.length % 2 === 1\n    ? sorted[mid]\n    : (sorted[mid - 1] + sorted[mid]) / 2;\n}\n\nmodule.exports = { mean, median };" } } },
+    { "text": "已新增 median：复制后排序取中位，空数组返回 null，不影响输入与 mean。" }
+  ]
+}

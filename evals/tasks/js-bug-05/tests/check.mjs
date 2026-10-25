@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { quote } = require(`${project}/src/quote.js`);
+let calls = 0;
+const fetcher = (base, qc) => { calls += 1; return `${base}/${qc}:100`; };
+assert.equal(quote(fetcher, 'ETH', 'USDT'), 'ETH/USDT:100', '首次调用执行 fetcher');
+assert.equal(quote(fetcher, 'ETH', 'BTC'), 'ETH/BTC:100', '不同计价货币不得命中脏缓存');
+assert.equal(quote(fetcher, 'ETH', 'USDT'), 'ETH/USDT:100', '同参数仍命中缓存');
+assert.equal(calls, 2, 'fetcher 恰好执行两次（每交易对一次）');
+console.log('PASS 缓存键编码了全部参数');

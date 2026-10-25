@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "top.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "top.py", "old_string": "import os\n\nscores = [int(line) for line in open(os.path.join(os.path.dirname(__file__), \"data\", \"scores.txt\")) if line.strip()]\nfor s in sorted(scores, reverse=True):\n    print(s)", "new_string": "import os\nimport sys\n\nscores = [int(line) for line in open(os.path.join(os.path.dirname(__file__), \"data\", \"scores.txt\")) if line.strip()]\nranked = sorted(scores, reverse=True)\nif \"--limit\" in sys.argv:\n    n = int(sys.argv[sys.argv.index(\"--limit\") + 1])\n    ranked = ranked[:n]\nfor s in ranked:\n    print(s)" } } },
+    { "text": "已实现 --limit N：解析旗标后截取前 N，默认行为不变。" }
+  ]
+}

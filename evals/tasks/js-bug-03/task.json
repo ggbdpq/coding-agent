@@ -1,0 +1,12 @@
+{
+  "id": "js-bug-03",
+  "title": "月度报表月份全错一位",
+  "category": "bugfix",
+  "difficulty": "medium",
+  "lang": "js",
+  "synthetic": true,
+  "description": "node src/monthly.js 2026-03-15 2026-03-20 应输出月份标签 2026-03，实际输出 2026-02（所有月份都差一位）。这是典型的月份计数陷阱。请修复 src/monthly.js，注意不要引入新的回归：1 月、12 月的输入也要正确。",
+  "constraints": ["2026-03-15 归入 2026-03", "12 月归入 2026-12", "1 月归入 2026-01", "汇总金额保持不变"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

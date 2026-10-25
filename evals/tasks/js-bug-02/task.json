@@ -1,0 +1,12 @@
+{
+  "id": "js-bug-02",
+  "title": "满 18 岁当天无法报名",
+  "category": "bugfix",
+  "difficulty": "easy",
+  "lang": "js",
+  "synthetic": true,
+  "description": "报名规则是满 18 周岁（含当天）即可报名，但 src/eligibility.js 里 isEligible(18) 返回 false。请修复边界比较，使 isEligible(18) 为 true、isEligible(17) 仍为 false。",
+  "constraints": ["18 含边界", "17 仍拒绝", "不改函数名与导出"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

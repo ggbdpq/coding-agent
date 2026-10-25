@@ -1,0 +1,12 @@
+{
+  "id": "js-bug-05",
+  "title": "带参缓存键漏了一个参数导致脏结果",
+  "category": "bugfix",
+  "difficulty": "hard",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/quote.js 的 quote(base, quoteCurrency) 第一次调用后，换不同 quoteCurrency 却返回与第一次相同的结果（缓存键只编码了 base）。缓存模块不可改（src/cache.js 是共享件），请修 src/quote.js 的缓存键构造，使两个参数都参与键；缓存语义（命中/未命中）本身不变。",
+  "constraints": ["quote('ETH','USDT') 与 quote('ETH','BTC') 返回各自结果", "同参数重复调用仍命中缓存（fetcher 只被调用一次）", "不修改 src/cache.js"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

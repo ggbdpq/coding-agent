@@ -1,0 +1,12 @@
+{
+  "id": "py-feat-04",
+  "title": "按类目汇总订单",
+  "category": "feature",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "orders.py 新增 summarize(records)：输入订单列表（每项是 {'category': str, 'amount': float}），返回按类目汇总金额的字典 {类目: 总额}，并要求结果按金额降序排列（Python 3.7+ dict 保序），金额相同按类目名升序。空列表返回空字典。",
+  "constraints": ["按类目求和", "金额降序、同额按类目名升序", "空列表返回空字典"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

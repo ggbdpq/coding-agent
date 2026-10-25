@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "cachelru.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "cachelru.py", "old_string": "def identity(x):\n    return x", "new_string": "def identity(x):\n    return x\n\n\nclass LRUCache:\n    def __init__(self, capacity):\n        self.capacity = capacity\n        self._data = {}\n\n    def get(self, key):\n        if key not in self._data:\n            return None\n        value = self._data.pop(key)\n        self._data[key] = value  # 提升为最近使用\n        return value\n\n    def put(self, key, value):\n        if self.capacity <= 0:\n            return\n        self._data.pop(key, None)\n        self._data[key] = value\n        if len(self._data) > self.capacity:\n            self._data.pop(next(iter(self._data)))" } } },
+    { "text": "已实现 LRUCache：dict 按插入序维护使用序，get/put 都提升，超容淘汰最旧。" }
+  ]
+}

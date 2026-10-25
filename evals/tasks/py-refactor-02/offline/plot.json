@@ -1,0 +1,11 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "shop.py" } } },
+    { "tool_call": { "name": "bash", "arguments": { "command": "mkdir -p shop && rm shop.py" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "shop/__init__.py", "content": "\"\"\"商店包：重新导出定价与库存的公共 API\"\"\"\n\nfrom shop.inventory import in_stock, reserve\nfrom shop.pricing import compute_total, format_price\n\n__all__ = [\"format_price\", \"compute_total\", \"in_stock\", \"reserve\"]\n" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "shop/pricing.py", "content": "\"\"\"定价\"\"\"\n\n\ndef format_price(cents):\n    return f\"¥{cents / 100:.2f}\"\n\n\ndef compute_total(items):\n    return sum(item[\"price_cents\"] * item[\"qty\"] for item in items)\n" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "shop/inventory.py", "content": "\"\"\"库存\"\"\"\n\n\ndef in_stock(inventory, sku):\n    return inventory.get(sku, 0) > 0\n\n\ndef reserve(inventory, sku, qty):\n    if not in_stock(inventory, sku) or inventory[sku] < qty:\n        return False\n    inventory[sku] -= qty\n    return True\n" } } },
+    { "tool_call": { "name": "bash", "arguments": { "command": "python3.13 -c \"import shop; print(shop.compute_total([{'price_cents': 500, 'qty': 2}]))\"" } } },
+    { "text": "已拆分为 shop 包：pricing 与 inventory 各自独立，__init__ 重新导出保持 from shop import 兼容。" }
+  ]
+}

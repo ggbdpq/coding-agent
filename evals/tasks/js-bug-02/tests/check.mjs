@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { isEligible } = require(`${project}/src/eligibility.js`);
+assert.equal(isEligible(18), true, '18 应含边界');
+assert.equal(isEligible(19), true, '19 应通过');
+assert.equal(isEligible(17), false, '17 应拒绝');
+assert.equal(isEligible(0), false, '0 应拒绝');
+console.log('PASS 资格边界正确');

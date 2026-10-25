@@ -1,0 +1,12 @@
+{
+  "id": "py-bug-01",
+  "title": "可变默认参数导致购物车串单",
+  "category": "bugfix",
+  "difficulty": "easy",
+  "lang": "python",
+  "synthetic": true,
+  "description": "cart.py 的 add_item(item, items=[]) 用了可变默认参数：两次独立调用 add_item 后第一次创建的列表里混进了第二次的条目。请修复为每次调用返回全新列表，语义不变。",
+  "constraints": ["两次独立调用互不影响", "显式传入 items 时仍追加到该列表", "不改函数名"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

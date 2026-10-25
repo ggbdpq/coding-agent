@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "tool_call": { "name": "grep", "arguments": { "pattern": "SHIFT|timedelta|8" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/logkit/formatter.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/logkit/formatter.py", "old_string": "from datetime import datetime, timedelta, timezone\n\n# 历史遗留：为\"修正本地时区差\"引入的硬编码偏移（真实病因）\nSHIFT = timedelta(hours=8)\n\n\ndef format_epoch(epoch_seconds):\n    \"\"\"epoch 秒 -> ISO8601（UTC，Z 结尾）\"\"\"\n    moment = datetime.fromtimestamp(epoch_seconds, tz=timezone.utc) - SHIFT\n    return moment.strftime(\"%Y-%m-%dT%H:%M:%SZ\")", "new_string": "from datetime import datetime, timezone\n\n\ndef format_epoch(epoch_seconds):\n    \"\"\"epoch 秒 -> ISO8601（UTC，Z 结尾）\"\"\"\n    moment = datetime.fromtimestamp(epoch_seconds, tz=timezone.utc)\n    return moment.strftime(\"%Y-%m-%dT%H:%M:%SZ\")" } } },
+    { "text": "根因是 formatter.py 里人为减 8 小时的硬编码偏移，已移除；config 与调用方未动。" }
+  ]
+}

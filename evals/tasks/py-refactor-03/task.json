@@ -1,0 +1,12 @@
+{
+  "id": "py-refactor-03",
+  "title": "函数改名并同步全部调用点",
+  "category": "refactor",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "价格计算函数 calc_total 分散在 price.py（定义）与 invoice.py、report.py、tests/test_price.py（调用）。请把函数改名为 compute_total：定义与全部调用点（含模板自带的可见测试 tests/test_price.py）一起同步更新，文档 docs/api.md 里的引用也一并更新。改名后行为不变，全库不再出现 calc_total。",
+  "constraints": ["全库无 calc_total 残留（含 docs）", "compute_total 在 price.py 定义且行为不变", "tests/test_price.py 可见测试仍全部通过"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

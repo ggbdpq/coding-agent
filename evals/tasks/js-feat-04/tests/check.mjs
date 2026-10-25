@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { RateLimiter } = require(`${project}/src/ratelimit.js`);
+const rl = new RateLimiter(3, 1000);
+assert.equal(rl.allow(0), true, '第1次');
+assert.equal(rl.allow(100), true, '第2次');
+assert.equal(rl.allow(200), true, '第3次');
+assert.equal(rl.allow(300), false, '窗口内第4次拒绝');
+assert.equal(rl.allow(999), false, '窗口尾部仍拒绝');
+assert.equal(rl.allow(1001), true, '第1条滑出后放行');
+assert.equal(rl.allow(1201), true, '继续放行');
+console.log('PASS 滑动窗口语义正确');

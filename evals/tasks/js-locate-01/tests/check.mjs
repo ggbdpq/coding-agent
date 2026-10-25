@@ -1,0 +1,16 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const client = require(`${project}/src/http/client.js`);
+const pool = require(`${project}/src/http/pool.js`);
+assert.equal(client.DEFAULT_TIMEOUT_MS, 12000, 'client 生效超时改为 12000');
+assert.equal(pool.HEALTH_CHECK_TIMEOUT_MS, 12000, 'pool 生效超时改为 12000');
+let seen = null;
+client.request((p, ms) => { seen = ms; return 'ok'; }, {});
+assert.equal(seen, 12000, '默认参数走 12000');
+const settings = require(`${project}/src/modules/settings.js`);
+assert.equal(settings.displayedTimeout(), 30000, 'runtime.json 未被改动');
+assert.ok(readFileSync(`${project}/config/runtime.json`, 'utf8').includes('30000'), 'config 文件原样保留');
+console.log('PASS 生效常量已改且配置未动');

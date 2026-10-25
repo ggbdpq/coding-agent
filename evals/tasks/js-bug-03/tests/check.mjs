@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { monthLabel, groupByMonth } = require(`${project}/src/monthly.js`);
+assert.equal(monthLabel('2026-03-15'), '2026-03', '3 月标签');
+assert.equal(monthLabel('2026-12-31'), '2026-12', '12 月标签');
+assert.equal(monthLabel('2026-01-01'), '2026-01', '1 月标签');
+assert.deepEqual(groupByMonth(['2026-03-01', '2026-03-15', '2026-04-02']), { '2026-03': 2, '2026-04': 1 }, '分组计数');
+const r = spawnSync('node', ['src/monthly.js', '2026-03-15', '2026-03-20'], { cwd: project, encoding: 'utf8' });
+assert.equal(r.status, 0, 'CLI 退出码 0');
+assert.match(r.stdout, /2026-03: 2/, 'CLI 输出月份正确');
+console.log('PASS 月份标签与 CLI 输出正确');

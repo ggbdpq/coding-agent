@@ -1,0 +1,12 @@
+{
+  "id": "py-refactor-02",
+  "title": "拆分 shop.py 为包并保持导入兼容",
+  "category": "refactor",
+  "difficulty": "hard",
+  "lang": "python",
+  "synthetic": true,
+  "description": "shop.py 一个文件里混着定价与库存两块职责。请拆成包 shop/：shop/pricing.py 放 format_price 与 compute_total，shop/inventory.py 放 in_stock 与 reserve，shop/__init__.py 重新导出全部四个函数，保证 from shop import compute_total, reserve 等既有导入全部照常工作，行为完全不变。",
+  "constraints": ["from shop import 四个函数均可用", "pricing 与 inventory 各自独立文件", "原 shop.py 文件被移除（改为包）", "行为不变"],
+  "timeout_ms": 150000,
+  "test": { "entry": "node tests/check.mjs" }
+}

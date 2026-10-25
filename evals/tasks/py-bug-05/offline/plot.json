@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "dispatch.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "dispatch.py", "old_string": "def dispatch(transport, items, max_rounds=3):\n    delivered = []\n    for _round in range(max_rounds):\n        try:\n            for msg in items:\n                transport.send(msg)\n                delivered.append(msg)\n            return delivered\n        except BaseException:\n            continue\n    return delivered", "new_string": "def dispatch(transport, items, max_rounds=3):\n    delivered = []\n    pending = list(items)\n    for _round in range(max_rounds):\n        failed = []\n        for msg in pending:\n            try:\n                transport.send(msg)\n                delivered.append(msg)\n            except Exception:\n                failed.append(msg)\n        if not failed:\n            return delivered\n        pending = failed\n    return delivered" } } },
+    { "text": "已修复：只重试失败的消息，捕获收窄为 Exception，成功消息不再重复投递。" }
+  ]
+}

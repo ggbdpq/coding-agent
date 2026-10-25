@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/list.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/list.js", "old_string": "const lines = fs.readFileSync(file, 'utf8').split('\\n').filter((l) => l.trim());\nfor (const line of lines) console.log(line);", "new_string": "const reverse = process.argv.includes('--reverse');\nconst lines = fs.readFileSync(file, 'utf8').split('\\n').filter((l) => l.trim());\nif (reverse) lines.reverse();\nfor (const line of lines) console.log(line);" } } },
+    { "text": "已实现 --reverse：检测旗标后倒序打印，默认行为不变。" }
+  ]
+}

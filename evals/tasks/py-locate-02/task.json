@@ -1,0 +1,12 @@
+{
+  "id": "py-locate-02",
+  "title": "按特定顺序导入时应用崩溃（循环导入）",
+  "category": "locate",
+  "difficulty": "hard",
+  "lang": "python",
+  "synthetic": true,
+  "description": "python3.13 -c 'import app.worker' 正常，但 python3.13 -c 'import app.main; import app.worker' 抛 ImportError——存在循环导入：app/main.py 在模块顶层 import app.worker，而 app/worker.py 顶层又 import app.main。请消除循环（例如把 worker 需要的辅助函数移到无依赖的 app/helpers.py，两边改为从 helpers 导入），保证两种导入顺序都能成功且 run_job 行为不变。",
+  "constraints": ["import app.main 与 import app.worker 任意顺序均成功", "循环依赖被消除（引入 app/helpers.py 或等价方案）", "run_job 输出不变"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

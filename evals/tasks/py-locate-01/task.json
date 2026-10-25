@@ -1,0 +1,12 @@
+{
+  "id": "py-locate-01",
+  "title": "日志时间戳比真实时间早 8 小时",
+  "category": "locate",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "用户反馈日志时间戳比真实时间早 8 小时（UTC+8 环境常见症状）。配置里看起来只有 config/logger.json，但真正生效的原因藏在代码里。请定位真实根因并修复：format_epoch(0) 在 TZ=UTC 下应返回 1970-01-01T00:00:00Z，不再有人为偏移。",
+  "constraints": ["根因修复落在 src/logkit/formatter.py", "format_epoch(0) 在 TZ=UTC 下 == '1970-01-01T00:00:00Z'", "config/logger.json 与调用方不动"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

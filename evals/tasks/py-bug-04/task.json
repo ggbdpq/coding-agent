@@ -1,0 +1,12 @@
+{
+  "id": "py-bug-04",
+  "title": "清理会话时字典遍历报 RuntimeError",
+  "category": "bugfix",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "sessions.py 的 cleanup(sessions, expired) 在遍历字典时直接 pop 触发 \"dictionary changed size during iteration\"。请修复使过期会话被安全移除并返回剩余会话（保持原有键值对不变）。",
+  "constraints": ["过期键全部被移除", "返回剩余会话字典", "不再抛 RuntimeError"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

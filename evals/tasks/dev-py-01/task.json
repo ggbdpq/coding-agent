@@ -1,0 +1,12 @@
+{
+  "id": "dev-py-01",
+  "title": "修复问候语拼写（开发集，Python）",
+  "category": "dev",
+  "difficulty": "easy",
+  "lang": "python",
+  "synthetic": true,
+  "description": "运行 python3.13 greet.py 输出的问候语拼错了：Helllo 应为 Hello。请修正 greet.py 并保证输出恰好为 Hello, 评测。",
+  "constraints": ["输出文本精确为 Hello, 评测", "不改其它文件"],
+  "timeout_ms": 60000,
+  "test": { "entry": "node tests/check.mjs" }
+}

@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "tool_call": { "name": "grep", "arguments": { "pattern": "toDateString|new Date" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/util/date.js" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/export/report.js" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/web/api.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/util/date.js", "old_string": "function toDateString(epochMs) {\n  const d = new Date(epochMs * 1000);\n  return d.toISOString().slice(0, 10);\n}", "new_string": "function toDateString(epochMs) {\n  const d = new Date(epochMs);\n  return d.toISOString().slice(0, 10);\n}" } } },
+    { "text": "根因在共享工具：入参已是毫秒却再乘 1000 造成二次放大。已去除放大，两个调用方（毫秒语义）行为随之恢复。" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "textkit.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "textkit.py", "old_string": "def word_count(text):\n    return len(text.split())", "new_string": "def word_count(text):\n    return len(text.split())\n\n\ndef slugify(text):\n    out = []\n    prev_dash = False\n    for ch in text.lower():\n        if ch.isalnum():\n            out.append(ch)\n            prev_dash = False\n        elif not prev_dash:\n            out.append('-')\n            prev_dash = True\n    return ''.join(out).strip('-')" } } },
+    { "text": "已实现 slugify：小写化、非字母数字压成单连字符、去除首尾连字符。" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "py-refactor-01",
+  "title": "两处重复的金额格式化收敛到一个模块",
+  "category": "refactor",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "report.py 与 exporter.py 各自复制了一份一模一样的 format_money(amount)（分转元并保留两位）。请收敛到新模块 moneyfmt.py（提供 format_money），两个文件改为 from moneyfmt import format_money，对外函数与行为全部不变。重构后全库 format_money 的 def 定义只允许出现一次（moneyfmt.py）。",
+  "constraints": ["format_money 定义全库唯一（仅 moneyfmt.py）", "report.py 与 exporter.py 对外行为不变", "新增 moneyfmt.py"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}
