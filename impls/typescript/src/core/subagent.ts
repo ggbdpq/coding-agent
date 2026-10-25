@@ -4,13 +4,14 @@
 // 主线程第 4 阶段完成（docs/integration-requests/B.md）。
 // 权限只降不升（§3）：有效工具集 = 声明集 ∩ 父当前可用集，task 恒被排除（§1 R2）。
 import { randomUUID } from 'node:crypto';
-import type { ChatClient, ChatMessage } from '../kernel/types.ts';
+import type { AgentEvent, ChatClient, ChatMessage } from '../kernel/types.ts';
 import type { ToolDef } from '../kernel/plugin.ts';
 import type { App } from '../kernel/app.ts';
 import { runTurn, type TurnDeps } from './agentloop.ts';
 import type { TurnMiddleware } from './middleware.ts';
 import { governanceMiddleware, newCompactBudget } from './governance.ts';
 import type { PermissionDecision, PermissionRequest } from './permission.ts';
+import { createEventsJsonlSink } from './eventsjsonl.ts';
 import type { SubagentBudget, SubagentResult, SubagentSpec, SubagentStatus } from './subagent.types.ts';
 
 /** 只读缺省集（specs/subagent.md §0） */
@@ -74,6 +75,12 @@ export interface SubagentDeps {
   /** 本次 task 调用的 call_id（壳从父流 tool_call 事件捕获后注入，§8）；
    * 缺省自生成（登记偏差：审计中可见 task- 前缀） */
   parentCallId?: string;
+  /** 子事件出口（§7 R3：壳/web 折叠显示通道）。消费者不得把子事件写回父级
+   * depth=0 的 JSONL——子流 JSONL 由本运行器经 eventsJsonl 直接落盘（防双计）。 */
+  onSubEvent?: (ev: AgentEvent) => void;
+  /** --events-jsonl 导出（§7 R1）：子事件按 depth=1、parent_call_id=<call_id>
+   * 追加到同一文件（复用 core/eventsjsonl 既有实现，R12 逐行追加不截断）。 */
+  eventsJsonl?: { path: string; sessionId: string };
 }
 
 /**
@@ -82,11 +89,23 @@ export interface SubagentDeps {
  */
 export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promise<SubagentResult> {
   const tools = effectiveToolSet(spec, deps.availableTools);
+  const callId = deps.parentCallId ?? fallbackCallId();
   // §2 R1：不继承父会话任何消息——局部新建，函数返回即丢弃
   const messages: ChatMessage[] = [
     { role: 'system', content: subagentSystemPrompt() },
     { role: 'user', content: spec.prompt },
   ];
+
+  // §7：子流事件——既有 AgentEvent 词汇，不新增类型；JSONL 按导出契约追加（depth=1）
+  const jsonlSink = deps.eventsJsonl
+    ? createEventsJsonlSink(deps.eventsJsonl.path, { id: deps.eventsJsonl.sessionId, depth: 1, parentCallId: callId })
+    : null;
+  const emitSub = (ev: AgentEvent): void => {
+    jsonlSink?.(ev);
+    deps.onSubEvent?.(ev);
+  };
+  emitSub({ type: 'turn_start', id: randomUUID() });
+  emitSub({ type: 'user', text: spec.prompt });
 
   // §3 R3 冒泡：子循环的权限闸 = 父壳原始审批询问；无询问通道直接拒绝。
   // 不复用父级 createPermissionGate（那会继承 yolo/grants 免审，违反 R4）；
@@ -141,22 +160,29 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       app: deps.app,
       signal,
       check,
-      onUsage: (u) => {
-        modelCalls++;
-        usage.prompt_tokens += u.prompt_tokens;
-        usage.completion_tokens += u.completion_tokens;
-      },
-      onToolCall: (_callId, name, args) => {
-        // §6 R5：写类工具的 file_path 记入 files_touched（执行前记录，被拒绝的声明不记——
-        // onToolCall 在执行前发出，需配合 outcome；简化口径：声明即记，见 B-REQ-1 §6 R5）
+      // §7 R1：子事件转发（既有词汇原样；壳订阅 onSubEvent 或读 JSONL）
+      onText: (delta) => emitSub({ type: 'text_delta', delta }),
+      onToolCall: (callId2, name, args) => {
+        emitSub({ type: 'tool_call', call_id: callId2, name, args });
+        // §6 R5：写类工具的 file_path 记入 files_touched（声明即记，见 B-REQ-1 §6 R5）
         const tool = toolByName.get(name);
         const p = args.file_path;
         if (tool?.needsPermission && typeof p === 'string' && p && !filesTouched.includes(p)) {
           filesTouched.push(p);
         }
       },
+      onToolResult: (callId2, name, result, ms) =>
+        emitSub({ type: 'tool_result', call_id: callId2, name, summary: result.split('\n')[0], output: result, ms }),
+      onToolError: (e) => emitSub({ type: 'tool_error', ...e }),
+      onUsage: (u) => {
+        modelCalls++;
+        usage.prompt_tokens += u.prompt_tokens;
+        usage.completion_tokens += u.completion_tokens;
+        emitSub({ type: 'usage', ...u }); // 子 usage 只进子流（§2 R2 防双计）
+      },
       onEvent: (ev) => {
         if (ev.type === 'limit') roundsLimitSeen = true; // §4 R2：轮次到限（agentloop 既有事件）
+        emitSub(ev); // 治理/限额事件原样进子流
       },
       // §4 R4：治理与父同规则（清理→压缩→裁剪，阈值共用 contextLimit），压缩预算独立实例；
       // E1 消融关闭轮内治理时不挂（与父一致）。Token 预算紧随其后。
@@ -180,6 +206,16 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
     if (timeoutTimer !== undefined) clearTimeout(timeoutTimer); // 不给测试进程留悬挂句柄
   }
   if (status === 'ok' && (roundsLimitSeen || tokenLimitHit)) status = 'limit';
+
+  // §7 + B-REQ-1 终态口径：子流 turn_end 用既有三值——正常/到限 completed、
+  // 取消/超时 aborted、异常 error（不发明新终态值）
+  if (status === 'error') {
+    emitSub({ type: 'turn_end', reason: 'error', error: errorMessage });
+  } else if (status === 'cancelled' || status === 'timeout') {
+    emitSub({ type: 'turn_end', reason: 'aborted' });
+  } else {
+    emitSub({ type: 'turn_end', reason: 'completed' });
+  }
 
   // §6 R2：summary = 最终回复首行（截断 2000）；error 携带错误要点；
   // cancelled/timeout = 已完成部分结论
