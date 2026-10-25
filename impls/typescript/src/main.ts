@@ -118,7 +118,8 @@ try {
       createTaskTool({
         app,
         parentCallId: () => taskCallId ?? undefined,
-        ...(eventsJsonlPath
+        // R10：JSONL 导出只承诺 exec 壳——repl/web 下主壳不订阅事件，子流单独落盘会造成无父流对照的孤儿文件
+        ...(eventsJsonlPath && shellName === 'exec'
           ? {
               eventsJsonl: {
                 path: path.resolve(eventsJsonlPath),

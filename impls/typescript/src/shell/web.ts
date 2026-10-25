@@ -13,6 +13,7 @@ import type { AgentEvent } from '../kernel/types.ts';
 import { VERSION, selectProvider, type App } from '../kernel/app.ts';
 import { saveWebConfig, saveModelProfile, selectModelProfile, deleteModelProfile, importModelProfiles, saveMcpServer, deleteMcpServer, saveWorkspace, saveProjectArchive, removeProject, saveWebPreferences, ConfigInputError } from '../kernel/config.ts';
 import { SessionStore } from '../core/session.ts';
+import { subagentApprovalSlot } from '../plugins/tools/task.ts';
 import type { ChatMessage } from '../kernel/types.ts';
 import { definePlugin } from '../kernel/plugin.ts';
 import { appendJournal, journalError, loadJournal, resetJournal, saveJournal, setFileJournalSink } from '../plugins/tools/filejournal.ts';
@@ -70,10 +71,10 @@ export async function startWeb(app: App): Promise<void> {
   const permissions = new Map<string, Record<string, unknown>>();
   // grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
   const grants = new Set<string>();
-  const gate = createPermissionGate(
-    {
-      ask: ({ tool, preview, grantKey, grantLabel }) =>
-        new Promise((resolve, reject) => {
+  const askImpl = ({ tool, preview, grantKey, grantLabel }: {
+    tool: string; preview: string; grantKey?: string; grantLabel?: string;
+  }) =>
+        new Promise<PermissionDecision>((resolve, reject) => {
           const id = `p${++permSeq}`;
           const signal = abort?.signal;
           const cancel = () => {
@@ -94,11 +95,12 @@ export async function startWeb(app: App): Promise<void> {
           const request = { type: 'permission', id, tool, preview, ...(grantKey ? { grantKey, grantLabel } : {}) };
           permissions.set(id, request);
           sendEvent(request);
-        }),
-    },
-    app.yolo,
-    grants
-  );
+        });
+  const gate = createPermissionGate({ ask: askImpl }, app.yolo, grants);
+
+  // 子智能体审批冒泡（specs/subagent.md §3 R3）：子审批复用同一张 web 审批卡片；
+  // 父 yolo/grants 不经此通道下传。应答的 always/scoped 对子调用只放行本次。
+  subagentApprovalSlot.ask = (req) => askImpl(req);
 
   // ponytail: 命令插件以 console.log 输出，这里临时接管收进缓冲返回给浏览器；
   // 要更干净就给 App 加输出通道，等更多消费方出现再抽象

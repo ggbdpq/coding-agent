@@ -137,3 +137,13 @@ tcode 一处违背自身重试纪律的缺口已按写作约定 1 裁决修复�
 
 未知值不报错，只是不触发截断识别（05-风险 R4）；截断但 JSON 碰巧合法也视为
 `truncated_args` 不执行（05-风险 R5，判定见 `core/toolargs.ts`）。
+
+## 已登记盲区（2026-10-25，对抗式审查 E）
+
+- **anthropic `pause_turn` 未收录**：真实 Anthropic 的长轮次暂停事件不在
+  stop_reason 映射表内，落 `unknown`（不报错、截断识别不触发）。规格盲区非实现
+  偏差；真实端点验证随 C6 真实模型阶段补。
+- **usage 合并语义（已修，回归锁）**：真实流 message_start（input+output）与
+  message_delta（output）都带 usage，逐事件触发曾把 prompt 双计；现两版均为
+  跨事件累积、流结束合并发一次（test/anthropic-usage.test.ts 与
+  pcode test_anthropic_usage.py 锁定）。

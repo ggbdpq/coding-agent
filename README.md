@@ -22,8 +22,9 @@
   输出 PASS / ALLOW_DIFF / DRIFT。Tier 1 跑全部场景；Tier 2 的非冻结场景差异按
   E9 过渡政策登记 ALLOW_DIFF，不允许静默跳过。
 - `evals/` 是效果评测框架（[ADR-006](docs/adr/ADR-006-评测协议.md)）：30 个合成代码
-  任务 × 指标（成功率/轮次/Token/成本/P95）× 消融矩阵 E1–E6，离线先行、真实模型
-  运行前估算费用；报告入 `evals/reports/`。
+  任务 × 指标（成功率/轮次/Token/成本/P95）× 消融矩阵（E1–E4 离线版已实现；
+  E5/E6 随真实模型阶段接入），离线先行、真实模型运行前估算费用；报告入
+  `evals/reports/`。
 
 ## Architecture
 
@@ -116,8 +117,9 @@ coding-agent/
 
 ## 行为约定（Tier 1 现状）
 
-- 行为规格：九工具（read/write/edit/bash/glob/grep/todo/web_fetch/apply_patch，
-  web_fetch 带 SSRF 三道闸）、**四态权限**（allow / deny / always / scoped「本会话
+- 行为规格：内置工具 TS 注册 10 个（read/write/edit/bash/glob/grep/todo/web_fetch/
+  apply_patch/memory_append；web_fetch 带 SSRF 三道闸）、Python 注册 9 个（缺
+  memory_append，见 `impls/python/docs/parity-map.md`）、**四态权限**（allow / deny / always / scoped「本会话
   允许此类」；复合 shell 命令不可 scoped）、轮次上限可配（缺省 40，触发先发
   `limit` 事件再强制总结）、双协议（OpenAI 兼容 + Anthropic，按 BASE_URL 含
   `/anthropic` 识别）。
@@ -142,5 +144,6 @@ coding-agent/
 `task` 工具派生上下文隔离的子智能体（[specs/subagent.md](specs/subagent.md)、
 [ADR-005](docs/adr/ADR-005-子智能体语义.md)）：不继承父会话消息、有效工具集 =
 声明集 ∩ 父当前可用集合（权限只降不升）、独立预算（轮次/Token/墙钟）、取消级联、
-只读子任务 ≤3 并行、结构化结果回传；`TCODE_SUBAGENT=on` 启用，默认 off 行为不变。
-一致性场景 SC-011A/B/C（draft）覆盖隔离、权限不升级与取消级联。
+结构化结果回传；`TCODE_SUBAGENT=on` 启用，默认 off 行为不变。并发调度（只读
+上限 3）已定义、当前接线为顺序执行（偏差登记见 spec）。一致性场景
+SC-011A/B/C（draft）覆盖隔离、权限不升级与取消级联。
