@@ -1,0 +1,12 @@
+{
+  "id": "py-bug-05",
+  "title": "重试吞掉异常造成整批重复投递",
+  "category": "bugfix",
+  "difficulty": "hard",
+  "lang": "python",
+  "synthetic": true,
+  "description": "dispatch.py 的 dispatch(transport, items) 把一批消息交给 transport.send(msg) 逐条投递，transport 抛异常时整个批次从头重试（最多 3 轮）。问题：第 2 轮会把第 1 轮已成功的消息再发一遍，接收端出现重复投递；而且裸 except 连 KeyboardInterrupt 都吞。请修复为：只重试尚未成功的消息，且只捕获 Exception；成功消息不重复发送。返回成功消息列表（按首次成功顺序）。",
+  "constraints": ["已成功消息不重复发送", "失败消息重试直至成功或轮次耗尽", "不再捕获 KeyboardInterrupt", "返回按首次成功顺序排列的成功列表"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

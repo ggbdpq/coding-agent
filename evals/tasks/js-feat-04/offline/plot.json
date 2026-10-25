@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/ratelimit.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/ratelimit.js", "old_string": "// 限流工具（RateLimiter 待实现）\nfunction noop() {}\n\nmodule.exports = { noop };", "new_string": "// 滑动窗口限流器：时钟由调用方注入（now）\nclass RateLimiter {\n  constructor(limit, windowMs) {\n    this.limit = limit;\n    this.windowMs = windowMs;\n    this.hits = [];\n  }\n\n  allow(now) {\n    this.hits = this.hits.filter((t) => t > now - this.windowMs);\n    if (this.hits.length >= this.limit) return false;\n    this.hits.push(now);\n    return true;\n  }\n}\n\nmodule.exports = { RateLimiter };" } } },
+    { "text": "已实现 RateLimiter：滑动窗口记录时间戳，超限拒绝，滑出即恢复。" }
+  ]
+}

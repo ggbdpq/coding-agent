@@ -1,0 +1,55 @@
+{
+  "task_id": "dev-py-01",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 52,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 52,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"greet.py\"}\n[result]      1\t# 开发集脚手架：仅供运行器调试，不属于正式评测任务 (0ms)\n\n[tool] edit {\"file_path\": \"greet.py\", \"old_string\": \"Helllo\", \"new_string\": \"Hello\"}\n[result] 已替换 greet.py 中 1 处内容 (0ms)\n已修复拼写：Helllo → Hello。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS greet 输出正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "greet.py"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 615,
+    "wall_ms": 52
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-dev-py-01-python-yVXc1y",
+  "config_name": "baseline"
+}

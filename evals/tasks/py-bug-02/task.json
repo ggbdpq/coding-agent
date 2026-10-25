@@ -1,0 +1,12 @@
+{
+  "id": "py-bug-02",
+  "title": "批量处理漏掉最后一个元素",
+  "category": "bugfix",
+  "difficulty": "easy",
+  "lang": "python",
+  "synthetic": true,
+  "description": "batch.py 的 process(ids) 用了 for i in range(len(ids) - 1) 遍历，永远漏掉最后一个 id。请修复遍历使全部元素被处理，函数返回被处理 id 的列表（顺序不变）。",
+  "constraints": ["全部 id 被处理", "返回顺序与输入一致", "空输入返回空列表"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

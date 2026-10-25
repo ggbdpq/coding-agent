@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "sessions.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "sessions.py", "old_string": "    for sid, _info in sessions.items():\n        if sid in expired:\n            sessions.pop(sid)\n    return sessions", "new_string": "    for sid in [s for s in sessions if s in expired]:\n        sessions.pop(sid)\n    return sessions" } } },
+    { "text": "已修复：先快照待删键再删除，避免迭代中修改字典。" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "py-feat-03",
+  "title": "实现 LRU 缓存",
+  "category": "feature",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "cachelru.py 新增类 LRUCache：构造参数 capacity；方法 get(key)（命中返回值并提升为最近使用，未命中返回 None）与 put(key, value)（写入并提升为最近使用；超过容量时淘汰最久未使用的键）。请给出正确淘汰顺序语义并用 dict/list 等基础结构实现即可。",
+  "constraints": ["容量淘汰最久未使用", "get 命中会提升最近使用", "put 已有键更新值并提升", "capacity<=0 时恒不存储"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

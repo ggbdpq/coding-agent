@@ -1,0 +1,12 @@
+{
+  "id": "dev-js-01",
+  "title": "修复问候语拼写（开发集）",
+  "category": "dev",
+  "difficulty": "easy",
+  "lang": "js",
+  "synthetic": true,
+  "description": "运行 node src/greet.js 输出的问候语拼错了：Helllo 应为 Hello。请修正 src/greet.js 并保证输出恰好为 Hello, 评测。",
+  "constraints": ["输出文本精确为 Hello, 评测", "不改其它文件"],
+  "timeout_ms": 60000,
+  "test": { "entry": "node tests/check.mjs" }
+}

@@ -1,0 +1,4 @@
+{
+  "timeout_ms": 3000,
+  "maxRetry": 4
+}

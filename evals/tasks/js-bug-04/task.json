@@ -1,0 +1,12 @@
+{
+  "id": "js-bug-04",
+  "title": "取前三名把调用方的数组顺序改了",
+  "category": "bugfix",
+  "difficulty": "medium",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/leaderboard.js 的 topScorers(players, n) 会把传入的 players 数组就地排序，调用方在调用后发现自己的列表顺序被悄悄改掉了（后续展示全乱）。项目约定：查询类函数不得修改输入。请修复为返回新数组且输入顺序保持不变，其余行为（按 score 降序取前 n）不变。",
+  "constraints": ["输入数组顺序在调用后保持不变", "返回值仍是按 score 降序的前 n 名", "并列分数保持原相对顺序（稳定排序）"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

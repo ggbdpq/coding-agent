@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { paginate } = require(`${project}/src/paginate.js`);
+import assert from 'node:assert/strict';
+assert.deepEqual(paginate([1, 2, 3, 4], 1, 2), [1, 2], '第1页应返回前2条');
+assert.deepEqual(paginate([1, 2, 3, 4], 2, 2), [3, 4], '第2页应返回后2条');
+assert.deepEqual(paginate([1, 2, 3], 2, 2), [3], '末页不满应返回剩余');
+assert.deepEqual(paginate([], 1, 3), [], '空输入返回空');
+console.log('PASS 分页边界全部正确');

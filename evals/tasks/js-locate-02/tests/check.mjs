@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { toDateString } = require(`${project}/src/util/date.js`);
+assert.equal(toDateString(1767225600000), '2026-01-01', '毫秒时间戳恢复正常');
+const report = require(`${project}/src/export/report.js`);
+const out = report.renderReport([{ id: 1, ts: 1767225600000, amount: 99 }]);
+assert.equal(out, '1,2026-01-01,99', '报表日期恢复');
+const web = require(`${project}/src/web/api.js`);
+assert.equal(web.badge(1767225600000), '2026-01-01', '角标同一语义');
+assert.ok(!readFileSync(`${project}/src/util/date.js`, 'utf8').includes('* 1000'), '修复应落在 date.js，去除二次放大');
+console.log('PASS 根因修复且两处调用一致');

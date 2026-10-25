@@ -1,0 +1,11 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+const project = process.argv[2];
+const env = { ...process.env, PYTHONPATH: project };
+const r1 = spawnSync('python3.13', ['-c', 'import app.worker; print(app.worker.run_background("Demo"))'], { encoding: 'utf8', env });
+assert.equal(r1.status, 0, `worker 先导入失败：${r1.stderr}`);
+const r2 = spawnSync('python3.13', ['-c', 'import app.main; import app.worker; print(app.main.run_job("Demo") + "|" + app.worker.run_background("Demo"))'], { encoding: 'utf8', env });
+assert.equal(r2.status, 0, `main 先导入失败：${r2.stderr}`);
+assert.match(r1.stdout, /job:demo#bg/);
+assert.match(r2.stdout, /job:demo\|job:demo#bg/);
+console.log('PASS 循环导入已消除且行为不变');

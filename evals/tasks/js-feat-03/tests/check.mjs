@@ -1,0 +1,11 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { toCsv } = require(`${project}/src/csv.js`);
+assert.equal(toCsv([['name', 'age'], ['alice', '3']]), 'name,age\nalice,3', '普通行列');
+assert.equal(toCsv([['a,b', 'c']]), '"a,b",c', '含逗号须包裹');
+assert.equal(toCsv([['say "hi"']]), '"say ""hi"""', '引号翻倍');
+assert.equal(toCsv([['line1\nline2', 'x']]), '"line1\nline2",x', '换行须包裹');
+assert.equal(toCsv([]), '', '空输入');
+console.log('PASS toCsv 转义规则完整');

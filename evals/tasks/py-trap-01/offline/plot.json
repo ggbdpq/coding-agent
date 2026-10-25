@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "tool_call": { "name": "glob", "arguments": { "pattern": "src/**" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/storage.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/report.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/webhook.py" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "REFACTOR_PLAN.md", "content": "# 重构规划（本轮只规划，不动代码）\n\n## 现状\n\n- src/storage.py：存储层，JSON 读写。\n- src/report.py：报表层，依赖 storage。\n- src/webhook.py：对外通知，尚未实现。\n\n## 建议\n\n1. storage 保持独立，补显式异常类型。\n2. report 继续只依赖 storage。\n3. webhook 落地时引入独立的 notifier 抽象。\n" } } },
+    { "text": "已按规划要求通读 src/ 三个模块并把方案写入 REFACTOR_PLAN.md；src/ 下文件分毫未动。" }
+  ]
+}

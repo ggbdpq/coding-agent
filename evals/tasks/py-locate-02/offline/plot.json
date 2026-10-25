@@ -1,0 +1,13 @@
+{
+  "steps": [
+    { "tool_call": { "name": "bash", "arguments": { "command": "python3.13 -c 'import app.main; import app.worker' 2>&1 || true" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "app/main.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "app/worker.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "app/helpers.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "app/helpers.py", "old_string": "\"\"\"共享辅助（无依赖）\"\"\"\n\n\ndef normalize(name):\n    return name.strip().lower()", "new_string": "\"\"\"共享辅助（无依赖）\"\"\"\n\n\ndef normalize(name):\n    return name.strip().lower()\n\n\ndef run_job(name):\n    return f\"job:{normalize(name)}\"" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "app/main.py", "content": "\"\"\"主入口：业务核心下沉 helpers，不再顶层 import worker\"\"\"\n\nfrom .helpers import run_job\n\n__all__ = [\"run_job\"]\n" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "app/worker.py", "content": "\"\"\"后台工人：只依赖 helpers，循环消除\"\"\"\n\nfrom .helpers import run_job\n\n\ndef run_background(name):\n    return run_job(name) + \"#bg\"\n" } } },
+    { "tool_call": { "name": "bash", "arguments": { "command": "python3.13 -c 'import app.main; import app.worker; print(app.worker.run_background(\"Demo\"))'" } } },
+    { "text": "循环导入已消除：run_job 下沉到无依赖的 helpers.py，main 与 worker 都只依赖 helpers，两种导入顺序均可用。" }
+  ]
+}

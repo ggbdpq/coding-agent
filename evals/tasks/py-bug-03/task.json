@@ -1,0 +1,12 @@
+{
+  "id": "py-bug-03",
+  "title": "折扣金额被截断成整数",
+  "category": "bugfix",
+  "difficulty": "medium",
+  "lang": "python",
+  "synthetic": true,
+  "description": "billing.py 的 discount_amount(subtotal, percent) 应返回四舍五入到分的折扣额（返回 float，保留两位小数），实际实现用 int() 截断，105 元 15% 折扣应得 15.75 却返回 15。请修复：用精确四舍五入（round 到 2 位），并对任意输入保持 float 两位小数语义。",
+  "constraints": ["discount_amount(105, 15) == 15.75", "discount_amount(100, 15) == 15.0", "返回值始终是 float"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "tool_call": { "name": "grep", "arguments": { "pattern": "calc_total" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "price.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "invoice.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "report.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "tests/test_price.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "price.py", "old_string": "def calc_total(items):", "new_string": "def compute_total(items):" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "invoice.py", "old_string": "from price import calc_total", "new_string": "from price import compute_total" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "invoice.py", "old_string": "    return calc_total(items)", "new_string": "    return compute_total(items)" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "report.py", "old_string": "from price import calc_total", "new_string": "from price import compute_total" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "report.py", "old_string": "    return {\"total\": calc_total(items)}", "new_string": "    return {\"total\": compute_total(items)}" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "tests/test_price.py", "old_string": "from price import calc_total", "new_string": "from price import compute_total" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "tests/test_price.py", "old_string": "        self.assertEqual(calc_total(items), 250)", "new_string": "        self.assertEqual(compute_total(items), 250)" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "tests/test_price.py", "old_string": "        self.assertEqual(calc_total([]), 0)", "new_string": "        self.assertEqual(compute_total([]), 0)" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "docs/api.md", "old_string": "- `calc_total(items)`：按 `price_cents * qty` 求和，返回整数分。", "new_string": "- `compute_total(items)`：按 `price_cents * qty` 求和，返回整数分。" } } },
+    { "text": "已把 calc_total 全库改名为 compute_total：定义、调用点、可见测试与文档同步，行为不变。" }
+  ]
+}

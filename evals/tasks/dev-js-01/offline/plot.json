@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/greet.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/greet.js", "old_string": "Helllo", "new_string": "Hello" } } },
+    { "text": "已修复拼写：Helllo → Hello。" }
+  ]
+}

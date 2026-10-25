@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/csv.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/csv.js", "old_string": "module.exports = { parseCsv };", "new_string": "function escapeCell(cell) {\n  const s = String(cell);\n  if (/[\",\\n]/.test(s)) return `\"${s.replace(/\"/g, '\"\"')}\"`;\n  return s;\n}\n\nfunction toCsv(rows) {\n  return rows.map((row) => row.map(escapeCell).join(',')).join('\\n');\n}\n\nmodule.exports = { parseCsv, toCsv };" } } },
+    { "text": "已实现 toCsv：含逗号/引号/换行的单元格加引号并翻倍内部引号。" }
+  ]
+}

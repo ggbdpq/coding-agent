@@ -1,0 +1,12 @@
+{
+  "id": "js-refactor-02",
+  "title": "拆分单文件模块并保持公共 API",
+  "category": "refactor",
+  "difficulty": "medium",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/index.js 把解析、格式化、存储三块职责堆在一个文件里。请按职责拆成 src/parser.js、src/formatter.js、src/storage.js 三个模块，src/index.js 保留为门面并继续导出原有全部函数（parseDuration、formatDuration、saveRecord、loadRecord），对外 API 与行为完全不变。",
+  "constraints": ["四个函数导出与行为不变", "三块职责各自独立成模块文件", "src/index.js 作为门面继续提供全部导出"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

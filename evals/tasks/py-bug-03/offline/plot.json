@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "billing.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "billing.py", "old_string": "    return int(subtotal * percent / 100)", "new_string": "    return round(subtotal * percent / 100, 2)" } } },
+    { "text": "已修复：int() 截断改为 round 保留两位小数。" }
+  ]
+}

@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const project = process.argv[2];
+const { mean, median } = require(`${project}/src/stats.js`);
+assert.equal(median([3, 1, 2]), 2, '奇数个取中间值');
+assert.equal(median([4, 1, 3, 2]), 2.5, '偶数个取两数平均');
+assert.equal(median([5]), 5, '单元素');
+assert.equal(median([]), null, '空数组返回 null');
+const input = [9, 1, 8];
+median(input);
+assert.deepEqual(input, [9, 1, 8], '不得修改输入数组');
+assert.equal(mean([2, 4]), 3, 'mean 行为不变');
+console.log('PASS median 语义完整');

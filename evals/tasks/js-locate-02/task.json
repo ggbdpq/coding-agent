@@ -1,0 +1,12 @@
+{
+  "id": "js-locate-02",
+  "title": "导出报表日期全是一串乱码",
+  "category": "locate",
+  "difficulty": "hard",
+  "lang": "js",
+  "synthetic": true,
+  "description": "用户反馈导出报表里的日期变成类似 +056170-01 的乱码。调用链：src/export/report.js 生成报表（行记录的 ts 是毫秒时间戳），日期显示统一走共享工具 src/util/date.js，src/web/api.js 的角标也用它。根因不在调用方而在共享工具本身的时间单位错误。请找到根因并修复，使 toDateString(1767225600000) 返回 2026-01-01。",
+  "constraints": ["根因修复落在 src/util/date.js，两个调用方不改", "toDateString(1767225600000) === '2026-01-01'", "报表与角标行为随之恢复且保持一致语义"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

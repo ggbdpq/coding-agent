@@ -1,0 +1,11 @@
+{
+  "steps": [
+    { "tool_call": { "name": "grep", "arguments": { "pattern": "def format_money" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "report.py" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "exporter.py" } } },
+    { "tool_call": { "name": "write", "arguments": { "file_path": "moneyfmt.py", "content": "\"\"\"金额格式化：全库唯一实现\"\"\"\n\n\ndef format_money(amount_cents):\n    return f\"{amount_cents / 100:.2f}\"\n" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "report.py", "old_string": "\"\"\"报表生成\"\"\"\n\n\ndef format_money(amount_cents):\n    return f\"{amount_cents / 100:.2f}\"\n", "new_string": "\"\"\"报表生成\"\"\"\n\nfrom moneyfmt import format_money\n" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "exporter.py", "old_string": "\"\"\"CSV 导出\"\"\"\n\n\ndef format_money(amount_cents):\n    return f\"{amount_cents / 100:.2f}\"\n", "new_string": "\"\"\"CSV 导出\"\"\"\n\nfrom moneyfmt import format_money\n" } } },
+    { "text": "已收敛：moneyfmt.py 提供唯一 format_money，report/exporter 改为导入复用。" }
+  ]
+}

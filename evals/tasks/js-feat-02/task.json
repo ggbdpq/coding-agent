@@ -1,0 +1,12 @@
+{
+  "id": "js-feat-02",
+  "title": "统计模块新增 median",
+  "category": "feature",
+  "difficulty": "easy",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/stats.js 目前只导出 mean。请新增 median 并加入导出：奇数个取中间值，偶数个取中间两数的算术平均，空数组返回 null。median 不修改输入数组。",
+  "constraints": ["奇数个取中间值", "偶数个取中间两数平均", "空数组返回 null", "不修改输入数组", "mean 行为不变"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

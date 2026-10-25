@@ -1,0 +1,61 @@
+{
+  "task_id": "py-refactor-02",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 93,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 93,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"shop.py\"}\n[result]      1\t\"\"\"商店：定价 + 库存（单文件堆叠，待拆包）\"\"\" (0ms)\n\n[tool] bash {\"command\": \"mkdir -p shop && rm shop.py\"}\n[result] exit=0 (5ms)\n\n[tool] write {\"file_path\": \"shop/__init__.py\", \"content\": \"\\\"\\\"\\\"商店包：重新导出定价与库存的公共 API\\\"\\\"\\\"\\n\\nfrom shop.inventory import in_stock, reserve\\nfrom shop.pricing import compute\n[result] 已写入 shop/__init__.py（194 字符 / 7 行） (0ms)\n\n[tool] write {\"file_path\": \"shop/pricing.py\", \"content\": \"\\\"\\\"\\\"定价\\\"\\\"\\\"\\n\\n\\ndef format_price(cents):\\n    return f\\\"¥{cents / 100:.2f}\\\"\\n\\n\\ndef compute_total(items):\\n  \n[result] 已写入 shop/pricing.py（165 字符 / 10 行） (0ms)\n\n[tool] write {\"file_path\": \"shop/inventory.py\", \"content\": \"\\\"\\\"\\\"库存\\\"\\\"\\\"\\n\\n\\ndef in_stock(inventory, sku):\\n    return inventory.get(sku, 0) > 0\\n\\n\\ndef reserve(inventor\n[result] 已写入 shop/inventory.py（238 字符 / 13 行） (0ms)\n\n[tool] bash {\"command\": \"python3.13 -c \\\"import shop; print(shop.compute_total([{'price_cents': 500, 'qty': 2}]))\\\"\"}\n[result] exit=0 (20ms)\n已拆分为 shop 包：pricing 与 inventory 各自独立，__init__ 重新导出保持 from shop import 兼容。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 拆包后导入兼容且行为不变",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "shop.py",
+    "shop/__init__.py",
+    "shop/__pycache__/__init__.cpython-313.pyc",
+    "shop/__pycache__/inventory.cpython-313.pyc",
+    "shop/__pycache__/pricing.cpython-313.pyc",
+    "shop/inventory.py",
+    "shop/pricing.py"
+  ],
+  "metrics": {
+    "rounds": 7,
+    "tool_calls": 6,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 5950,
+    "completion_tokens": 168,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 7,
+    "trajectory_requests": 7,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 6,
+    "provider_prompt_tokens": 5950,
+    "provider_completion_tokens": 168,
+    "est_prompt_tokens": 3731,
+    "wall_ms": 93
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-py-refactor-02-python-g25ejx",
+  "config_name": "baseline"
+}

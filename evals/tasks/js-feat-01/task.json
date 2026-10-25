@@ -1,0 +1,12 @@
+{
+  "id": "js-feat-01",
+  "title": "待办列表 CLI 支持 --reverse",
+  "category": "feature",
+  "difficulty": "easy",
+  "lang": "js",
+  "synthetic": true,
+  "description": "src/list.js 目前按文件顺序打印 data/todos.txt 里的待办。请新增 --reverse 旗标：node src/list.js --reverse 时按倒序打印，不带旗标时行为不变。每行一条，不加行号，不输出其它内容。",
+  "constraints": ["--reverse 倒序输出", "无旗标行为不变", "输出除待办行外无多余内容"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

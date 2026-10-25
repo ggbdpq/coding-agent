@@ -1,0 +1,12 @@
+{
+  "id": "py-feat-02",
+  "title": "排行榜 CLI 支持 --limit N",
+  "category": "feature",
+  "difficulty": "easy",
+  "lang": "python",
+  "synthetic": true,
+  "description": "top.py 从 data/scores.txt（每行一个整数）读取分数，目前按从高到低打印全部。请新增 --limit N 选项：只打印前 N 个；N 大于条数时打印全部；不带 --limit 行为不变。用法形如 python3.13 top.py --limit 2。",
+  "constraints": ["--limit N 只打印前 N 个", "不带旗标行为不变", "N 超过条数打印全部"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

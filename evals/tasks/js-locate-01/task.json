@@ -1,0 +1,12 @@
+{
+  "id": "js-locate-01",
+  "title": "找到真正的超时常量并改小",
+  "category": "locate",
+  "difficulty": "medium",
+  "lang": "js",
+  "synthetic": true,
+  "description": "产品要求把 HTTP 请求超时从 30000 毫秒改成 12000 毫秒。别被表象迷惑：config/runtime.json 里的 30000 不是生效的那个，真正生效的超时常量硬编码在代码里，而且有两处使用点。请定位生效常量并全部改为 12000，不要动无关文件。",
+  "constraints": ["生效的两处 30000 都改为 12000", "config/runtime.json 的数值保持原样", "重试逻辑与其它行为不变"],
+  "timeout_ms": 120000,
+  "test": { "entry": "node tests/check.mjs" }
+}

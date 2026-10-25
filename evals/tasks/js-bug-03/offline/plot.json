@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/monthly.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/monthly.js", "old_string": "const month = String(d.getMonth()).padStart(2, '0');", "new_string": "const month = String(d.getMonth() + 1).padStart(2, '0');" } } },
+    { "text": "已修复：getMonth() 返回 0-based 月份，补 +1 换算为人类月份。" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "orders.py" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "orders.py", "old_string": "def load(records):\n    return list(records)", "new_string": "def load(records):\n    return list(records)\n\n\ndef summarize(records):\n    totals = {}\n    for r in records:\n        totals[r['category']] = totals.get(r['category'], 0) + r['amount']\n    return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))" } } },
+    { "text": "已实现 summarize：类目求和后按金额降序、同额按类目名升序排序。" }
+  ]
+}

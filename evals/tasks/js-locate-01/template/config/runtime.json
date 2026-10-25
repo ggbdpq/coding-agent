@@ -1,0 +1,4 @@
+{
+  "http_timeout_ms": 30000,
+  "log_level": "info"
+}

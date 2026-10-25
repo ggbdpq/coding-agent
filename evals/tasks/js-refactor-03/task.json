@@ -1,0 +1,12 @@
+{
+  "id": "js-refactor-03",
+  "title": "重试配置键名统一",
+  "category": "refactor",
+  "difficulty": "hard",
+  "lang": "js",
+  "synthetic": true,
+  "description": "重试次数这个配置在代码库里一共出现三种键名：config/config.json 里的 maxRetry、src/net/retry.js 读取的 maxRetry、src/api/client.js 读取的 retries、src/jobs/sync.js 读取的 max_retries。请统一为 camelCase 的 maxRetries：修改配置文件与全部读取点，并同步 src/config-loader.js（它把原始配置规范化后交给各模块）。统一后行为不变：config.json 写 \"maxRetries\": 5 时，四个消费模块拿到的都是 5。",
+  "constraints": ["全库不再出现 maxRetry、retries、max_retries 键名（config.json 与源码）", "src/config-loader.js 输出统一后的 maxRetries", "各模块按 maxRetries 读取且数值正确", "无配置时的模块内默认值保持不变"],
+  "timeout_ms": 150000,
+  "test": { "entry": "node tests/check.mjs" }
+}

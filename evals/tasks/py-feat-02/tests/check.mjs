@@ -1,0 +1,12 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+const project = process.argv[2];
+const full = spawnSync('python3.13', ['top.py'], { cwd: project, encoding: 'utf8' });
+assert.equal(full.status, 0, full.stderr);
+assert.deepEqual(full.stdout.trim().split('\n'), ['95', '95', '88', '70'], '无旗标全量倒序');
+const lim = spawnSync('python3.13', ['top.py', '--limit', '2'], { cwd: project, encoding: 'utf8' });
+assert.equal(lim.status, 0, lim.stderr);
+assert.deepEqual(lim.stdout.trim().split('\n'), ['95', '95'], '--limit 2 只出前2');
+const over = spawnSync('python3.13', ['top.py', '--limit', '99'], { cwd: project, encoding: 'utf8' });
+assert.deepEqual(over.stdout.trim().split('\n'), ['95', '95', '88', '70'], '超量打印全部');
+console.log('PASS --limit 生效且默认行为不变');

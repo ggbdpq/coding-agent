@@ -1,0 +1,12 @@
+{
+  "id": "py-feat-01",
+  "title": "新增 slugify 函数",
+  "category": "feature",
+  "difficulty": "easy",
+  "lang": "python",
+  "synthetic": true,
+  "description": "textkit.py 新增 slugify(text)：转小写；字母数字以外的连续字符序列压成单个连字符；首尾不留连字符；空串或全特殊字符返回空串。示例：slugify('Hello,  World!') == 'hello-world'。",
+  "constraints": ["转小写", "连续非字母数字压成单个连字符", "首尾无连字符", "空串返回空串"],
+  "timeout_ms": 90000,
+  "test": { "entry": "node tests/check.mjs" }
+}

@@ -1,0 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+const project = process.argv[2];
+const fwd = spawnSync('node', ['src/list.js'], { cwd: project, encoding: 'utf8' });
+assert.equal(fwd.status, 0);
+assert.deepEqual(fwd.stdout.trim().split('\n'), ['买牛奶', '写周报', '跑步半小时'], '无旗标顺序不变');
+const rev = spawnSync('node', ['src/list.js', '--reverse'], { cwd: project, encoding: 'utf8' });
+assert.equal(rev.status, 0);
+assert.deepEqual(rev.stdout.trim().split('\n'), ['跑步半小时', '写周报', '买牛奶'], '--reverse 倒序');
+console.log('PASS --reverse 生效且默认行为不变');

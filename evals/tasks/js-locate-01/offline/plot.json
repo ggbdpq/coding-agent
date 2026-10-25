@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "tool_call": { "name": "grep", "arguments": { "pattern": "30000" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/http/client.js" } } },
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/http/pool.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/http/client.js", "old_string": "const DEFAULT_TIMEOUT_MS = 30000;", "new_string": "const DEFAULT_TIMEOUT_MS = 12000;" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/http/pool.js", "old_string": "const HEALTH_CHECK_TIMEOUT_MS = 30000;", "new_string": "const HEALTH_CHECK_TIMEOUT_MS = 12000;" } } },
+    { "text": "已定位生效常量：client.js 与 pool.js 两处改为 12000；runtime.json 的展示值未动。" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool_call": { "name": "read", "arguments": { "file_path": "src/paginate.js" } } },
+    { "tool_call": { "name": "edit", "arguments": { "file_path": "src/paginate.js", "old_string": "return items.slice(start, start + size - 1);", "new_string": "return items.slice(start, start + size);" } } },
+    { "text": "已修复：切片终点 size-1 导致每页少一条，改为 size。" }
+  ]
+}
