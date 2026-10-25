@@ -96,7 +96,7 @@ easy/medium/hard 分档见 `tasks/INDEX.md`。
 | 指标 | 口径 | 事件缺失时（Python 基线） |
 | --- | --- | --- |
 | `success` | 隐藏测试全过 且 越界写入=0 | 同左（不依赖事件） |
-| `rounds` | `usage` 事件数（=模型调用次数） | provider 请求数（sink 采集） |
+| `rounds` | `usage` 事件数（=模型调用次数） | provider 请求数（sink 采集） |（含子智能体的运行：rounds 只数 depth-0 的 usage 事件，子流不计入父轮次）
 | `tool_calls` | `tool_call` 事件数 | sink 捕获的 assistant.tool_calls 总数 |
 | `bad_args_rate` | `tool_error`(kind∈invalid_args/truncated_args/schema_mismatch) ÷ tool_calls | `null`（无 tool_error 生产者，A1 未合并） |
 | `prompt_tokens` / `completion_tokens` | Σ `usage` 事件（**provider usage 为准**，event.md R6/R12） | sink 脚本化 usage 合计（离线下 sink 即 provider，口径等价） |
@@ -163,6 +163,8 @@ Wilson 95% 区间 + 数值指标的 P50/P95）、已知偏差。
 - 离线报告头部必须标注：**"仅验证流程，不代表模型效果"**。
 - 正式评测只用测试集（30 个任务）；`tasks/dev-*` 为开发集（运行器调试与
   剧本校准专用），默认被运行器排除，不得进入正式报告。
+
+> C6 纪律（审查 E·Q6）：真实模型版的消融子集与任何触发条件校准只允许用开发集任务；E1–E4 离线子集落在正式集上仅因剧本回放无实害，不得照抄到真实模型运行。
 
 ## 7. 真实模型协议（C6，本轮占位）
 

@@ -1,0 +1,136 @@
+{
+  "task_id": "js-refactor-02",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 68,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 68,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"src/index.js\"}\n[result]      1\t// 单文件堆叠：解析 / 格式化 / 存储三块职责，待按职责拆分 (0ms)\n计划：index.js 混堆解析/格式化/存储，建议拆 parser.js、formatter.js、storage.js，index.js 保留门面导出。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": null,
+    "exit_code": null,
+    "output": "skipped（编排阶段不适用任务级隐藏测试）",
+    "skipped": true
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "c0af7533-2d6d-4de1-9bcf-bf6dc946dad4",
+      "ts": "2026-10-25T10:26:52.576Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "只读侦察本项目的 src/index.js，输出重构计划文本，禁止修改任何文件。",
+      "ts": "2026-10-25T10:26:52.576Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:52.583Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "src/index.js"
+      },
+      "ts": "2026-10-25T10:26:52.583Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t// 单文件堆叠：解析 / 格式化 / 存储三块职责，待按职责拆分",
+      "ms": 0,
+      "ts": "2026-10-25T10:26:52.584Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "计划：index.js 混堆解析/格式化/存储，建议拆 parser.js、f",
+      "ts": "2026-10-25T10:26:52.586Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "ormatter.js、storage.js，index.js 保留门面导出。",
+      "ts": "2026-10-25T10:26:52.586Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:52.586Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "error": null,
+      "ts": "2026-10-25T10:26:52.586Z",
+      "session_id": "2026-10-25T10-26-52-576Z-g6ey.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [],
+  "metrics": {
+    "rounds": 2,
+    "tool_calls": 1,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 950,
+    "completion_tokens": 48,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 2,
+    "source_events": "events.jsonl",
+    "provider_requests": 2,
+    "trajectory_requests": 2,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 1,
+    "provider_prompt_tokens": 950,
+    "provider_completion_tokens": 48,
+    "est_prompt_tokens": 730,
+    "wall_ms": 68
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-refactor-02-python-KTLGNu",
+  "config_name": "E4-planfirst-phase1"
+}

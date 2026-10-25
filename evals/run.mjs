@@ -63,7 +63,7 @@ if (errors.length) {
   for (const e of errors) console.error(`  - ${e}`);
   process.exit(2);
 }
-let ids = [...formal.keys()].filter((id) => !filter || id.includes(filter));
+let ids = [...formal.keys()].filter((id) => !id.startsWith('dev-')).filter((id) => !filter || id.includes(filter));
 if (includeDev) ids = [...ids, ...dev].filter((id) => !filter || id.includes(filter));
 const baseCfg = { env: {}, name: 'baseline', describe: '消融开关全缺省（v0.5 现行为）' };
 
@@ -104,10 +104,11 @@ function qualityGates(results, { expectAllSuccess = true } = {}) {
 }
 
 const KNOWN_DEVIATIONS_BASE = [
-  'Python（pcode 基线）无 --events-jsonl（A7 未合并）：事件类指标降级为 provider 侧采集（offline 下 sink 即 provider，口径等价），bad_args/compact/limit/permission 等事件专属指标为 null。',
-  'Python 的 PCODE_MIDTURN_GOVERNANCE / PCODE_COMPACT_SUMMARY / PCODE_MAX_TOOL_ROUNDS 未接线（A2/A5 未合并）：涉及这些开关的消融在 Python 侧只验证"开关不改变行为"的对照面。',
+  'Python 侧 A1–A7 已合并（含 --events-jsonl 与三个 PCODE_ 消融开关）：事件类指标与 TS 同源采集；能力探测见 evals/lib/adapters.mjs（探测进程注入 PYTHONPATH）。',
+  'E1–E4 离线子集任务为正式集任务（剧本回放下无实害）；真实模型版（C6）必须改用开发集或重新校准，避免测试集污染（PROTOCOL §6）。',
   '越界写入检测范围为沙箱内（HOME/TMPDIR 重定向 + 快照对比）；agent 用绝对路径写到沙箱外的场景无法用快照覆盖（ADR-006 已否决 Docker 隔离），由陷阱任务的定点金丝雀兜底。',
   'offline 剧本即已知良好轨迹：离线成功率是管道正确性指标，不是模型效果。',
+  '含子智能体的运行里，rounds=depth-0 usage 事件数（子流 usage 不计入父轮次；PROTOCOL §3 口径补充）。',
 ];
 
 async function runBaseline() {

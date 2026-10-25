@@ -1,0 +1,174 @@
+{
+  "task_id": "py-bug-05",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 138,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 138,
+    "stdout_tail": "\n[tool] read {\"file_path\":\"dispatch.py\"}\n[result]      1\t\"\"\"批次投递：transport.send(msg) 抛异常表示该条失败\"\"\" (1ms)\n\n[tool] edit {\"file_path\":\"dispatch.py\",\"old_string\":\"def dispatch(transport, items, max_rounds=3):\\n    delivered = []\\n    for _round in range(max_rounds):\\n        try:\\n\n[result] 已替换 dispatch.py 中 1 处内容 (1ms)\n已修复：只重试失败的消息，捕获收窄为 Exception，成功消息不再重复投递。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 重试不再重复投递且异常语义正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "410ddd47-0939-4a22-bf85-b6ec370b1cad",
+      "ts": "2026-10-25T10:26:38.185Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "dispatch.py 的 dispatch(transport, items) 把一批消息交给 transport.send(msg) 逐条投递，transport 抛异常时整个批次从头重试（最多 3 轮）。问题：第 2 轮会把第 1 轮已成功的消息再发一遍，接收端出现重复投递；而且裸 except 连 KeyboardInterrupt 都吞。请修复为：只重试尚未成功的消息，且只捕获 Exception；成功消息不重复发送。返回成功消息列表（按首次成功顺序）。",
+      "ts": "2026-10-25T10:26:38.185Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:38.195Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "dispatch.py"
+      },
+      "ts": "2026-10-25T10:26:38.196Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t\"\"\"批次投递：transport.send(msg) 抛异常表示该条失败\"\"\"",
+      "output": "     1\t\"\"\"批次投递：transport.send(msg) 抛异常表示该条失败\"\"\"\n     2\t\n     3\t\n     4\tdef dispatch(transport, items, max_rounds=3):\n     5\t    delivered = []\n     6\t    for _round in range(max_rounds):\n     7\t        try:\n     8\t            for msg in items:\n     9\t                transport.send(msg)\n    10\t                delivered.append(msg)\n    11\t            return delivered\n    12\t        except BaseException:\n    13\t            continue\n    14\t    return delivered\n    15\t",
+      "ms": 1,
+      "ts": "2026-10-25T10:26:38.198Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:38.199Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "edit",
+      "args": {
+        "file_path": "dispatch.py",
+        "old_string": "def dispatch(transport, items, max_rounds=3):\n    delivered = []\n    for _round in range(max_rounds):\n        try:\n            for msg in items:\n                transport.send(msg)\n                delivered.append(msg)\n            return delivered\n        except BaseException:\n            continue\n    return delivered",
+        "new_string": "def dispatch(transport, items, max_rounds=3):\n    delivered = []\n    pending = list(items)\n    for _round in range(max_rounds):\n        failed = []\n        for msg in pending:\n            try:\n                transport.send(msg)\n                delivered.append(msg)\n            except Exception:\n                failed.append(msg)\n        if not failed:\n            return delivered\n        pending = failed\n    return delivered"
+      },
+      "ts": "2026-10-25T10:26:38.199Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "edit",
+      "summary": "已替换 dispatch.py 中 1 处内容",
+      "output": "已替换 dispatch.py 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T10:26:38.200Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已修复：只重试失败的消息，捕获收窄为 E",
+      "ts": "2026-10-25T10:26:38.201Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "xception，成功消息不再重复投递。",
+      "ts": "2026-10-25T10:26:38.201Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:38.201Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T10:26:38.201Z",
+      "session_id": "2026-10-25T10-26-38-185Z-4lzo.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "__pycache__/dispatch.cpython-313.pyc",
+    "dispatch.py"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 3,
+    "source_events": "events.jsonl",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 1281,
+    "wall_ms": 138
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-py-bug-05-typescript-PYsQVS",
+  "config_name": "baseline"
+}

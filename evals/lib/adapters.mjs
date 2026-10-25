@@ -22,8 +22,8 @@ export function sandboxEnv(home, extra = {}) {
   return env;
 }
 
-function probeHelp(cmd, args) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 30000 });
+function probeHelp(cmd, args, envAdd) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 30000, env: { ...process.env, ...envAdd } });
   const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
   return { text, supported: text.includes('--events-jsonl') };
 }
@@ -55,7 +55,7 @@ export const ADAPTERS = {
       return { PCODE_API_KEY: 'eval-offline-key', PCODE_BASE_URL: url, PCODE_MODEL: 'eval-fake-model' };
     },
     eventsJsonlSupported() {
-      const { supported } = probeHelp('python3.13', ['-m', 'pcode', '--help']);
+      const { supported } = probeHelp('python3.13', ['-m', 'pcode', '--help'], { PYTHONPATH: PYTHON_IMPL_DIR });
       return supported;
     },
     launch({ task, eventsPath, supportedEvents }) {

@@ -97,7 +97,6 @@ export function startProvider(steps) {
         bodies: () => bodies,
         scriptedUsage: () => usageGiven,
         estTokens: () => bodies.map(estimateTokensOfBody),
-        summaryCalls: () => summaryCalls,
         close: () => new Promise((r) => server.close(r)),
       });
     });

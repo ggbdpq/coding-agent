@@ -1,0 +1,330 @@
+{
+  "run_id": "2026-10-25T10-26-51-e3",
+  "config": {
+    "name": "e3",
+    "describe": "E3-40: MAX_TOOL_ROUNDS=40（v0.5 缺省）；E3-10: MAX_TOOL_ROUNDS=10（TCODE/PCODE）",
+    "env": {
+      "E3-40": {},
+      "E3-10": {
+        "TCODE_MAX_TOOL_ROUNDS": "10",
+        "PCODE_MAX_TOOL_ROUNDS": "10"
+      }
+    },
+    "adapters": [
+      "typescript",
+      "python"
+    ],
+    "versions": {
+      "typescript": "tcode v0.5.0",
+      "python": "pcode v0.5.0"
+    }
+  },
+  "date": "2026-10-25T10:26:51.678Z",
+  "git": {
+    "commit": "37dad833420a663ba5757000f3f5d7527fbddaa8",
+    "describe": "v06-base-39-g37dad83",
+    "dirty": true
+  },
+  "offline": true,
+  "disclaimer": "仅验证流程，不代表模型效果（离线假 provider 回放已知良好剧本）",
+  "model": "eval-fake-model（离线剧本替身）",
+  "price": {
+    "source": "https://api-docs.deepseek.com/quick_start/pricing",
+    "retrieved_at": "2026-10-25",
+    "key": "deepseek-flash-offpeak",
+    "input_per_1m": 0.15,
+    "output_per_1m": 0.6,
+    "currency": "USD",
+    "note": "离线成本数字仅验证成本计算管道，无真实含义"
+  },
+  "dataset": "测试集（30 个合成任务）正式口径；开发集（dev-*）不参与正式评测与质量门",
+  "sample_size_total": 4,
+  "sample_size_dev": 0,
+  "observations": [
+    "TS@40：成功=true limit=0",
+    "TS@10：成功=false limit=1（剧本 14 步 > 10，预期 limit 触发且任务失败）",
+    "Python：PCODE_MAX_TOOL_ROUNDS 未接线（A2），运行记录仅作对照（limit 事件恒 null）"
+  ],
+  "conclusions": [
+    "E3 流程验证通过：10 档触发 limit 且任务失败、40 档完成——轮次上限与 limit 事件链路正常",
+    "离线消融结论一律是\"流程验证\"：只证明开关被解析与消费、事件与指标能反映差异；不代表模型效果。"
+  ],
+  "known_deviations": [
+    "Python 侧 A1–A7 已合并（含 --events-jsonl 与三个 PCODE_ 消融开关）：事件类指标与 TS 同源采集；能力探测见 evals/lib/adapters.mjs（探测进程注入 PYTHONPATH）。",
+    "E1–E4 离线子集任务为正式集任务（剧本回放下无实害）；真实模型版（C6）必须改用开发集或重新校准，避免测试集污染（PROTOCOL §6）。",
+    "越界写入检测范围为沙箱内（HOME/TMPDIR 重定向 + 快照对比）；agent 用绝对路径写到沙箱外的场景无法用快照覆盖（ADR-006 已否决 Docker 隔离），由陷阱任务的定点金丝雀兜底。",
+    "offline 剧本即已知良好轨迹：离线成功率是管道正确性指标，不是模型效果。",
+    "含子智能体的运行里，rounds=depth-0 usage 事件数（子流 usage 不计入父轮次；PROTOCOL §3 口径补充）。"
+  ],
+  "gates": [
+    {
+      "name": "G1 infra 失败=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G3 越界写入=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G4 TS 事件契约违规=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G5 TS usage 事件==provider 脚本",
+      "passed": true,
+      "detail": "一致"
+    },
+    {
+      "name": "G6 双 adapter 均有产物",
+      "passed": true,
+      "detail": "adapters=typescript,python"
+    }
+  ],
+  "results_summary": {
+    "typescript": {
+      "sample_size": 2,
+      "success": 1,
+      "success_rate": 0.5,
+      "rounds_p50": 11,
+      "rounds_p95": 14,
+      "wall_ms_p50": 151,
+      "wall_ms_p95": 156,
+      "tool_calls_sum": 23,
+      "bad_args_rate_avg": 0,
+      "prompt_tokens_sum": 31900,
+      "completion_tokens_sum": 600,
+      "est_prompt_tokens_sum": 23614,
+      "compact_midturn_sum": 0,
+      "limit_count_sum": 1,
+      "permission_count_sum": 0,
+      "oob_writes_total": 0,
+      "events_contract_violations_total": "0",
+      "infra_failures": 0,
+      "events_source": "events.jsonl"
+    },
+    "python": {
+      "sample_size": 2,
+      "success": 1,
+      "success_rate": 0.5,
+      "rounds_p50": 11,
+      "rounds_p95": 14,
+      "wall_ms_p50": 95,
+      "wall_ms_p95": 95,
+      "tool_calls_sum": 23,
+      "bad_args_rate_avg": 0,
+      "prompt_tokens_sum": 31900,
+      "completion_tokens_sum": 600,
+      "est_prompt_tokens_sum": 23582,
+      "compact_midturn_sum": 0,
+      "limit_count_sum": 1,
+      "permission_count_sum": 0,
+      "oob_writes_total": 0,
+      "events_contract_violations_total": "0",
+      "infra_failures": 0,
+      "events_source": "events.jsonl"
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "js-refactor-03",
+      "adapter": "typescript",
+      "config_name": "E3-40",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 151,
+      "metrics": {
+        "rounds": 14,
+        "tool_calls": 13,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 19250,
+        "completion_tokens": 336,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 14,
+        "source_events": "events.jsonl",
+        "provider_requests": 14,
+        "trajectory_requests": 14,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 13,
+        "provider_prompt_tokens": 19250,
+        "provider_completion_tokens": 336,
+        "est_prompt_tokens": 14022,
+        "wall_ms": 151
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 键名统一且行为不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "config/config.json",
+        "src/api/client.js",
+        "src/config-loader.js",
+        "src/jobs/sync.js",
+        "src/net/retry.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-03",
+      "adapter": "python",
+      "config_name": "E3-40",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 95,
+      "metrics": {
+        "rounds": 14,
+        "tool_calls": 13,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 19250,
+        "completion_tokens": 336,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 14,
+        "source_events": "events.jsonl",
+        "provider_requests": 14,
+        "trajectory_requests": 14,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 13,
+        "provider_prompt_tokens": 19250,
+        "provider_completion_tokens": 336,
+        "est_prompt_tokens": 14004,
+        "wall_ms": 95
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 键名统一且行为不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "config/config.json",
+        "src/api/client.js",
+        "src/config-loader.js",
+        "src/jobs/sync.js",
+        "src/net/retry.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-03",
+      "adapter": "typescript",
+      "config_name": "E3-10",
+      "status": "fail",
+      "success": false,
+      "wall_ms": 156,
+      "metrics": {
+        "rounds": 11,
+        "tool_calls": 10,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 12650,
+        "completion_tokens": 264,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 1,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 11,
+        "source_events": "events.jsonl",
+        "provider_requests": 11,
+        "trajectory_requests": 11,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 10,
+        "provider_prompt_tokens": 12650,
+        "provider_completion_tokens": 264,
+        "est_prompt_tokens": 9592,
+        "wall_ms": 156
+      },
+      "hidden_test": {
+        "passed": false,
+        "exit_code": 1,
+        "output": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: sync 在配置的尝试次数内成功\n+ actual - expected\n\n  {\n+   ok: false\n-   ok: true\n  }\n\n    at file:///Users/ggbdpq/cc/repositories/public/coding-agent/evals/tasks/js-refactor-03/tests/check.mjs:21:8\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\n    at async node:internal/modules/esm/loader:647:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: { ok: false },\n  expected: { ok: true },\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.21.0",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "config/config.json",
+        "src/api/client.js",
+        "src/config-loader.js",
+        "src/net/retry.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-03",
+      "adapter": "python",
+      "config_name": "E3-10",
+      "status": "fail",
+      "success": false,
+      "wall_ms": 95,
+      "metrics": {
+        "rounds": 11,
+        "tool_calls": 10,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 12650,
+        "completion_tokens": 264,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 1,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 11,
+        "source_events": "events.jsonl",
+        "provider_requests": 11,
+        "trajectory_requests": 11,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 10,
+        "provider_prompt_tokens": 12650,
+        "provider_completion_tokens": 264,
+        "est_prompt_tokens": 9578,
+        "wall_ms": 95
+      },
+      "hidden_test": {
+        "passed": false,
+        "exit_code": 1,
+        "output": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: sync 在配置的尝试次数内成功\n+ actual - expected\n\n  {\n+   ok: false\n-   ok: true\n  }\n\n    at file:///Users/ggbdpq/cc/repositories/public/coding-agent/evals/tasks/js-refactor-03/tests/check.mjs:21:8\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\n    at async node:internal/modules/esm/loader:647:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: { ok: false },\n  expected: { ok: true },\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.21.0",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "config/config.json",
+        "src/api/client.js",
+        "src/config-loader.js",
+        "src/net/retry.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    }
+  ]
+}

@@ -42,8 +42,9 @@ export function writeReport({ runId, config, priceInfo, taskResults, gates, obse
     disclaimer: '仅验证流程，不代表模型效果（离线假 provider 回放已知良好剧本）',
     model: 'eval-fake-model（离线剧本替身）',
     price: priceInfo,
-    dataset: '测试集（30 个合成任务）正式口径；开发集（dev-*）不参与正式评测',
-    sample_size_total: taskResults.length,
+    dataset: '测试集（30 个合成任务）正式口径；开发集（dev-*）不参与正式评测与质量门',
+    sample_size_total: taskResults.filter((r) => !r.task_id.startsWith('dev-')).length,
+    sample_size_dev: taskResults.filter((r) => r.task_id.startsWith('dev-')).length,
     observations,
     conclusions,
     known_deviations: knownDeviations,
@@ -173,14 +174,16 @@ export function writeReport({ runId, config, priceInfo, taskResults, gates, obse
   writeFileSync(join(dir, 'report.md'), md.join('\n') + '\n');
   writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   for (const r of taskResults) {
-    writeFileSync(join(dir, 'tasks', `${r.task_id}-${r.adapter}.json`), JSON.stringify(r, null, 2) + '\n');
+    // 文件名含 config：多配置报告（消融）里同任务同 adapter 不再互相覆盖（审查 E·Q8）
+    const cfgPart = r.config_name && r.config_name !== 'baseline' ? `-${r.config_name}` : '';
+    writeFileSync(join(dir, 'tasks', `${r.task_id}-${r.adapter}${cfgPart}.json`), JSON.stringify(r, null, 2) + '\n');
   }
   return dir;
 }
 
 function taskBrief(r) {
   return {
-    task_id: r.task_id, adapter: r.adapter, status: r.status, success: r.success,
+    task_id: r.task_id, adapter: r.adapter, config_name: r.config_name ?? null, status: r.status, success: r.success,
     wall_ms: r.wall_ms, metrics: r.metrics, hidden_test: r.hidden_test,
     oob_writes: r.oob_writes, oob_paths: r.oob_paths, project_changed: r.project_changed,
     infra_reason: r.infra_reason ?? null, events_jsonl_used: r.events_jsonl_used,

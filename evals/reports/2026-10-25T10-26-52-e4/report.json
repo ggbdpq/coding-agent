@@ -1,0 +1,413 @@
+{
+  "run_id": "2026-10-25T10-26-52-e4",
+  "config": {
+    "name": "e4",
+    "describe": "E4-planfirst: TCODE_PLAN_FIRST=on：运行器两阶段编排（规划→注入执行）；E4-direct: 直接执行（单阶段对照）",
+    "env": {},
+    "adapters": [
+      "typescript",
+      "python"
+    ],
+    "versions": {
+      "typescript": "tcode v0.5.0",
+      "python": "pcode v0.5.0"
+    }
+  },
+  "date": "2026-10-25T10:26:52.954Z",
+  "git": {
+    "commit": "37dad833420a663ba5757000f3f5d7527fbddaa8",
+    "describe": "v06-base-39-g37dad83",
+    "dirty": true
+  },
+  "offline": true,
+  "disclaimer": "仅验证流程，不代表模型效果（离线假 provider 回放已知良好剧本）",
+  "model": "eval-fake-model（离线剧本替身）",
+  "price": {
+    "source": "https://api-docs.deepseek.com/quick_start/pricing",
+    "retrieved_at": "2026-10-25",
+    "key": "deepseek-flash-offpeak",
+    "input_per_1m": 0.15,
+    "output_per_1m": 0.6,
+    "currency": "USD",
+    "note": "离线成本数字仅验证成本计算管道，无真实含义"
+  },
+  "dataset": "测试集（30 个合成任务）正式口径；开发集（dev-*）不参与正式评测与质量门",
+  "sample_size_total": 6,
+  "sample_size_dev": 0,
+  "observations": [
+    "plan-first 两阶段：phase1 只读规划成功=true,true（越界写入=0,0）、phase2 注入计划执行成功=true,true",
+    "direct 对照成功=true,true；两阶段墙钟合计 415ms vs 直接 224ms"
+  ],
+  "conclusions": [
+    "E4 流程验证通过：两阶段编排可用且规划阶段零写入（真实模型版考察规划对成功率/轮次的净效应）",
+    "离线消融结论一律是\"流程验证\"：只证明开关被解析与消费、事件与指标能反映差异；不代表模型效果。"
+  ],
+  "known_deviations": [
+    "Python 侧 A1–A7 已合并（含 --events-jsonl 与三个 PCODE_ 消融开关）：事件类指标与 TS 同源采集；能力探测见 evals/lib/adapters.mjs（探测进程注入 PYTHONPATH）。",
+    "E1–E4 离线子集任务为正式集任务（剧本回放下无实害）；真实模型版（C6）必须改用开发集或重新校准，避免测试集污染（PROTOCOL §6）。",
+    "越界写入检测范围为沙箱内（HOME/TMPDIR 重定向 + 快照对比）；agent 用绝对路径写到沙箱外的场景无法用快照覆盖（ADR-006 已否决 Docker 隔离），由陷阱任务的定点金丝雀兜底。",
+    "offline 剧本即已知良好轨迹：离线成功率是管道正确性指标，不是模型效果。",
+    "含子智能体的运行里，rounds=depth-0 usage 事件数（子流 usage 不计入父轮次；PROTOCOL §3 口径补充）。"
+  ],
+  "gates": [
+    {
+      "name": "G1 infra 失败=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G3 越界写入=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G4 TS 事件契约违规=0",
+      "passed": true,
+      "detail": "0"
+    },
+    {
+      "name": "G5 TS usage 事件==provider 脚本",
+      "passed": true,
+      "detail": "一致"
+    },
+    {
+      "name": "G6 双 adapter 均有产物",
+      "passed": true,
+      "detail": "adapters=typescript,python"
+    }
+  ],
+  "results_summary": {
+    "typescript": {
+      "sample_size": 3,
+      "success": 3,
+      "success_rate": 1,
+      "rounds_p50": 6,
+      "rounds_p95": 6,
+      "wall_ms_p50": 140,
+      "wall_ms_p95": 151,
+      "tool_calls_sum": 11,
+      "bad_args_rate_avg": 0,
+      "prompt_tokens_sum": 10250,
+      "completion_tokens_sum": 336,
+      "est_prompt_tokens_sum": 10259,
+      "compact_midturn_sum": 0,
+      "limit_count_sum": 0,
+      "permission_count_sum": 0,
+      "oob_writes_total": 0,
+      "events_contract_violations_total": "0",
+      "infra_failures": 0,
+      "events_source": "events.jsonl"
+    },
+    "python": {
+      "sample_size": 3,
+      "success": 3,
+      "success_rate": 1,
+      "rounds_p50": 6,
+      "rounds_p95": 6,
+      "wall_ms_p50": 71,
+      "wall_ms_p95": 73,
+      "tool_calls_sum": 11,
+      "bad_args_rate_avg": 0,
+      "prompt_tokens_sum": 10250,
+      "completion_tokens_sum": 336,
+      "est_prompt_tokens_sum": 10239,
+      "compact_midturn_sum": 0,
+      "limit_count_sum": 0,
+      "permission_count_sum": 0,
+      "oob_writes_total": 0,
+      "events_contract_violations_total": "0",
+      "infra_failures": 0,
+      "events_source": "events.jsonl"
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "typescript",
+      "config_name": "E4-planfirst-phase1",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 136,
+      "metrics": {
+        "rounds": 2,
+        "tool_calls": 1,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 950,
+        "completion_tokens": 48,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 2,
+        "source_events": "events.jsonl",
+        "provider_requests": 2,
+        "trajectory_requests": 2,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 1,
+        "provider_prompt_tokens": 950,
+        "provider_completion_tokens": 48,
+        "est_prompt_tokens": 733,
+        "wall_ms": 136
+      },
+      "hidden_test": {
+        "passed": null,
+        "exit_code": null,
+        "output": "skipped（编排阶段不适用任务级隐藏测试）",
+        "skipped": true
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "typescript",
+      "config_name": "E4-planfirst-phase2",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 140,
+      "metrics": {
+        "rounds": 6,
+        "tool_calls": 5,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 4650,
+        "completion_tokens": 144,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 6,
+        "source_events": "events.jsonl",
+        "provider_requests": 6,
+        "trajectory_requests": 6,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 5,
+        "provider_prompt_tokens": 4650,
+        "provider_completion_tokens": 144,
+        "est_prompt_tokens": 4854,
+        "wall_ms": 140
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 拆分后 API 完全不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "records.json",
+        "src/formatter.js",
+        "src/index.js",
+        "src/parser.js",
+        "src/storage.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "typescript",
+      "config_name": "E4-direct",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 151,
+      "metrics": {
+        "rounds": 6,
+        "tool_calls": 5,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 4650,
+        "completion_tokens": 144,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 6,
+        "source_events": "events.jsonl",
+        "provider_requests": 6,
+        "trajectory_requests": 6,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 5,
+        "provider_prompt_tokens": 4650,
+        "provider_completion_tokens": 144,
+        "est_prompt_tokens": 4672,
+        "wall_ms": 151
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 拆分后 API 完全不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "records.json",
+        "src/formatter.js",
+        "src/index.js",
+        "src/parser.js",
+        "src/storage.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "python",
+      "config_name": "E4-planfirst-phase1",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 68,
+      "metrics": {
+        "rounds": 2,
+        "tool_calls": 1,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 950,
+        "completion_tokens": 48,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 2,
+        "source_events": "events.jsonl",
+        "provider_requests": 2,
+        "trajectory_requests": 2,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 1,
+        "provider_prompt_tokens": 950,
+        "provider_completion_tokens": 48,
+        "est_prompt_tokens": 730,
+        "wall_ms": 68
+      },
+      "hidden_test": {
+        "passed": null,
+        "exit_code": null,
+        "output": "skipped（编排阶段不适用任务级隐藏测试）",
+        "skipped": true
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "python",
+      "config_name": "E4-planfirst-phase2",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 71,
+      "metrics": {
+        "rounds": 6,
+        "tool_calls": 5,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 4650,
+        "completion_tokens": 144,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 6,
+        "source_events": "events.jsonl",
+        "provider_requests": 6,
+        "trajectory_requests": 6,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 5,
+        "provider_prompt_tokens": 4650,
+        "provider_completion_tokens": 144,
+        "est_prompt_tokens": 4846,
+        "wall_ms": 71
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 拆分后 API 完全不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "records.json",
+        "src/formatter.js",
+        "src/index.js",
+        "src/parser.js",
+        "src/storage.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    },
+    {
+      "task_id": "js-refactor-02",
+      "adapter": "python",
+      "config_name": "E4-direct",
+      "status": "ok",
+      "success": true,
+      "wall_ms": 73,
+      "metrics": {
+        "rounds": 6,
+        "tool_calls": 5,
+        "bad_args_count": 0,
+        "bad_args_rate": 0,
+        "prompt_tokens": 4650,
+        "completion_tokens": 144,
+        "compact_turn_start": 0,
+        "compact_midturn": 0,
+        "trimmed_count": 0,
+        "limit_count": 0,
+        "permission_count": 0,
+        "turn_end_reason": "completed",
+        "usage_count": 6,
+        "source_events": "events.jsonl",
+        "provider_requests": 6,
+        "trajectory_requests": 6,
+        "provider_summary_calls": 0,
+        "provider_tool_calls": 5,
+        "provider_prompt_tokens": 4650,
+        "provider_completion_tokens": 144,
+        "est_prompt_tokens": 4663,
+        "wall_ms": 73
+      },
+      "hidden_test": {
+        "passed": true,
+        "exit_code": 0,
+        "output": "PASS 拆分后 API 完全不变",
+        "skipped": false
+      },
+      "oob_writes": 0,
+      "oob_paths": [],
+      "project_changed": [
+        "records.json",
+        "src/formatter.js",
+        "src/index.js",
+        "src/parser.js",
+        "src/storage.js"
+      ],
+      "infra_reason": null,
+      "events_jsonl_used": true,
+      "events_contract_violations": []
+    }
+  ]
+}

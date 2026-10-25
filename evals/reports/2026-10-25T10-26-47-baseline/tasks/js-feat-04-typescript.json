@@ -1,0 +1,173 @@
+{
+  "task_id": "js-feat-04",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 133,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 133,
+    "stdout_tail": "\n[tool] read {\"file_path\":\"src/ratelimit.js\"}\n[result]      1\t// 限流工具（RateLimiter 待实现） (1ms)\n\n[tool] edit {\"file_path\":\"src/ratelimit.js\",\"old_string\":\"// 限流工具（RateLimiter 待实现）\\nfunction noop() {}\\n\\nmodule.exports = { noop };\",\"new_string\":\"// 滑动窗口限流器：时钟由调用方注入（now）\n[result] 已替换 src/ratelimit.js 中 1 处内容 (1ms)\n已实现 RateLimiter：滑动窗口记录时间戳，超限拒绝，滑出即恢复。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 滑动窗口语义正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "f43d77ae-0ebd-4834-bc69-25898cde78d1",
+      "ts": "2026-10-25T10:26:39.896Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "src/ratelimit.js 新增类 RateLimiter 并导出：构造参数 (limit, windowMs)，方法 allow(now)。语义：任意 windowMs 毫秒窗口内最多放行 limit 次；now 是调用方注入的毫秒时间戳（不读系统时钟），同一时刻允许多次判断；窗口滑出后旧记录不再计数。命中返回 true，超限返回 false。",
+      "ts": "2026-10-25T10:26:39.897Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:39.907Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "src/ratelimit.js"
+      },
+      "ts": "2026-10-25T10:26:39.908Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t// 限流工具（RateLimiter 待实现）",
+      "output": "     1\t// 限流工具（RateLimiter 待实现）\n     2\tfunction noop() {}\n     3\t\n     4\tmodule.exports = { noop };\n     5\t",
+      "ms": 1,
+      "ts": "2026-10-25T10:26:39.909Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:39.910Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "edit",
+      "args": {
+        "file_path": "src/ratelimit.js",
+        "old_string": "// 限流工具（RateLimiter 待实现）\nfunction noop() {}\n\nmodule.exports = { noop };",
+        "new_string": "// 滑动窗口限流器：时钟由调用方注入（now）\nclass RateLimiter {\n  constructor(limit, windowMs) {\n    this.limit = limit;\n    this.windowMs = windowMs;\n    this.hits = [];\n  }\n\n  allow(now) {\n    this.hits = this.hits.filter((t) => t > now - this.windowMs);\n    if (this.hits.length >= this.limit) return false;\n    this.hits.push(now);\n    return true;\n  }\n}\n\nmodule.exports = { RateLimiter };"
+      },
+      "ts": "2026-10-25T10:26:39.910Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "edit",
+      "summary": "已替换 src/ratelimit.js 中 1 处内容",
+      "output": "已替换 src/ratelimit.js 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T10:26:39.911Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已实现 RateLimiter：滑动窗",
+      "ts": "2026-10-25T10:26:39.912Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "口记录时间戳，超限拒绝，滑出即恢复。",
+      "ts": "2026-10-25T10:26:39.912Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T10:26:39.912Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T10:26:39.912Z",
+      "session_id": "2026-10-25T10-26-39-896Z-i0jb.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "src/ratelimit.js"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 3,
+    "source_events": "events.jsonl",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 888,
+    "wall_ms": 133
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-feat-04-typescript-O00H8m",
+  "config_name": "baseline"
+}
