@@ -14,7 +14,7 @@ const ADAPTER_NAMES = ["typescript", "python", "go", "rust", "csharp"];
 // E9 过渡期宽容（docs/conformance-normalization-policy.md §2 E9）：ADR-003 轮内控制点 TS 先行，
 // 这些场景对非 TS 版本的行为差异判 ALLOW_DIFF 并引用 E9；TS 版结果不受影响，缺失运行时仍 INFRA。
 // 复查日期 2026-11-18：届时五版应同步完毕，本清单清空。
-const E9_TS_FIRST_PREFIXES = ["SC-005", "SC-006", "SC-007", "SC-008", "SC-009", "SC-010"];
+const E9_TS_FIRST_PREFIXES = ["SC-005", "SC-006", "SC-007", "SC-008", "SC-009", "SC-010", "SC-011"];
 const e9Allow = (scenarioId, runtime) =>
   E9_TS_FIRST_PREFIXES.some((p) => scenarioId.startsWith(p)) && runtime !== "typescript"
     ? "E9（ADR-003 TS 先行，复查 2026-11-18）"

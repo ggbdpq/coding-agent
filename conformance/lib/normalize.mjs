@@ -121,6 +121,17 @@ function providerChecks(scenario, raw) {
         actual,
       });
     }
+    if (item.request_not_contains !== undefined) {
+      // 请求体（含全部消息）不含指定标记：子智能体隔离断言用（SC-011A）
+      const raw = JSON.stringify(body);
+      const hit = raw.includes(item.request_not_contains);
+      checks.push({
+        check: `request#${item.nth} 请求体不含标记`,
+        ok: !hit,
+        expected: "absent",
+        actual: hit ? "present" : "absent",
+      });
+    }
     if (item.no_dangling_tool_calls) {
       const ok = noDanglingToolCalls(body);
       checks.push({

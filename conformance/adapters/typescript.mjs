@@ -14,13 +14,16 @@ export default {
   providerEnv(sink) {
     return { TCODE_API_KEY: "test-key", TCODE_BASE_URL: sink.url, TCODE_MODEL: "fake-model" };
   },
-  // 场景声明的逻辑配置 → 实现环境变量（context_limit / max_tool_rounds 是 spec 字段，非实现词）
+  // 场景声明的逻辑配置 → 实现环境变量（context_limit / max_tool_rounds / subagent 是 spec 字段，非实现词）
   scenarioEnv(scenario) {
     const n = scenario.input.context_limit;
     const rounds = scenario.input.max_tool_rounds;
+    const subagent = scenario.input.subagent;
     return {
       ...(n ? { TCODE_CONTEXT_LIMIT: String(n) } : {}),
       ...(rounds ? { TCODE_MAX_TOOL_ROUNDS: String(rounds) } : {}),
+      // 子智能体总开关（v0.6）：场景显式声明时才注入，缺省不设 = 实现默认 off
+      ...(subagent !== undefined ? { TCODE_SUBAGENT: subagent ? "on" : "off" } : {}),
     };
   },
   launch(scenario, { home, env }) {

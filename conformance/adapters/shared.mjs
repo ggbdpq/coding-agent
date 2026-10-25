@@ -322,6 +322,13 @@ export function runScripted({ cmd, args, cwd, env, steps = [], timeoutMs = 60_00
         setTimeout(() => runStep(i + 1), 250);
         return;
       }
+      // signal 步：向进程发 OS 信号（管道 stdin 下 ^C 字节不会触发 readline 的
+      // SIGINT 模拟，取消级联场景用真信号驱动）
+      if (step.signal !== undefined) {
+        child.kill(step.signal);
+        setTimeout(() => runStep(i + 1), 250);
+        return;
+      }
       // wait 步：轮询 stdout 包含标记后继续；answer/withinMs 见函数注释
       const started = Date.now();
       poll = setInterval(() => {
