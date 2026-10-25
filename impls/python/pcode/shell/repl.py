@@ -23,8 +23,11 @@ from pcode.kernel.plugin import ShellPlugin, define_plugin
 from pcode.kernel.types import (
     AgentEvent,
     Compact,
+    ContextEdit,
+    Limit,
     TextDelta,
     ToolCallEvent,
+    ToolError,
     ToolResult,
     Trimmed,
 )
@@ -67,8 +70,16 @@ def start_repl(app: App) -> None:
                 )
             case ToolResult(summary=summary, ms=ms):
                 print(dim(f'  ↳ {ellipsis(summary, 100)} ({ms}ms)'))
+            case ToolError(name=name, kind=kind, detail=detail):
+                print(red(f'✗ {name} 参数错误（{kind}）') + dim(f' {ellipsis(detail, 120)}'))
             case Trimmed(count=count):
                 print(dim(f'（上下文超预算，已省略 {count} 条早期工具输出）'))
+            case ContextEdit(cleared=cleared, saved_tokens=saved):
+                # WP2：轮内/轮前清理旧工具输出
+                print(dim(f'（已清理 {cleared} 条旧工具输出，节省 {saved} Tokens）'))
+            case Limit(kind='model_calls', limit=rounds):
+                # WP5：轮次上限
+                print(yellow(f'已达工具轮次上限（{rounds}），正在总结'))
             case Compact(saved_tokens=saved):
                 print(dim(f'（上下文超预算，已压缩为摘要 + 最近原文，节省约 {saved} tokens）'))
             case _:

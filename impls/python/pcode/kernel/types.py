@@ -59,6 +59,9 @@ FinishReason = Literal['stop', 'tool_calls', 'length', 'content_filter', 'unknow
 # 工具参数错误的分类（agent-loop R4：参数非法不再静默变 {}）
 ToolErrorKind = Literal['invalid_args', 'truncated_args', 'unknown_tool', 'schema_mismatch']
 
+# 上下文治理的发生时机：轮开始前，或轮内每次模型调用前
+GovernanceAt = Literal['turn_start', 'model_call']
+
 
 @dataclass
 class ChatOptions:
@@ -179,18 +182,31 @@ class Permission:
 
 @dataclass
 class Trimmed:
-    """上下文超预算且压缩失败，N 条早期工具输出被替换为占位文本（降级兜底）。"""
+    """上下文超预算且压缩失败/预算耗尽，N 条早期工具输出被替换为占位文本（降级兜底）。"""
 
     count: int
+    at: GovernanceAt | None = None
     type: ClassVar[str] = 'trimmed'
 
 
 @dataclass
 class Compact:
-    """上下文已压缩（v0.4-1）：旧对话替换为摘要 + 最近原文，saved_tokens 为估算节省。"""
+    """上下文已压缩：旧对话替换为摘要 + 最近原文，saved_tokens 为估算节省。"""
 
     saved_tokens: int
+    at: GovernanceAt | None = None
     type: ClassVar[str] = 'compact'
+
+
+@dataclass
+class ContextEdit:
+    """清理旧工具输出（context/WP2）：strategy 恒为 clear_tool_outputs，零成本优先。"""
+
+    strategy: str
+    cleared: int
+    saved_tokens: int
+    at: GovernanceAt
+    type: ClassVar[str] = 'context_edit'
 
 
 @dataclass
@@ -222,6 +238,7 @@ AgentEvent = (
     | Permission
     | Trimmed
     | Compact
+    | ContextEdit
     | Limit
     | Usage
     | TurnEnd

@@ -63,6 +63,21 @@ class SessionStore:
         except Exception:  # 落盘失败静默：任何异常都不许打断对话（对齐 tcode 捕一切）
             pass
 
+    def checkpoint(self, messages: list[ChatMessage]) -> None:
+        """治理改写快照：只追加快照行，不重写原历史；失败静默（让治理保留原上下文）。"""
+        if self._file_path is None:
+            return
+        try:
+            line = json.dumps(
+                {'type': 'context_checkpoint', 'messages': list(messages)},
+                ensure_ascii=False,
+                separators=(',', ':'),
+            )
+            with open(self._file_path, 'a', encoding='utf-8', newline='\n') as f:
+                f.write(line + '\n')
+        except Exception:
+            pass
+
     def list_recent(self, n: int) -> list[SessionSummary]:
         """最近 n 个会话（排除当前文件），按修改时间倒序。"""
         entries: list[SessionSummary] = []
@@ -101,6 +116,19 @@ class SessionStore:
                 obj = json.loads(line)
             except json.JSONDecodeError:
                 continue  # 跳过坏行
+            if (
+                isinstance(obj, dict)
+                and obj.get('type') == 'context_checkpoint'
+                and isinstance(obj.get('messages'), list)
+                and obj['messages']
+                and all(
+                    isinstance(m, dict) and m.get('role') in ('system', 'user', 'assistant', 'tool')
+                    for m in obj['messages']
+                )
+            ):
+                # 治理快照：替换已累积序列（WP2），后续 message 行继续追加
+                messages = list(obj['messages'])
+                continue
             if (
                 isinstance(obj, dict)
                 and obj.get('type') == 'message'

@@ -16,6 +16,22 @@ from pcode.kernel.types import ProtocolName
 
 
 @dataclass
+class Ablation:
+    """消融开关（v0.6 Z7 契约，specs/README.md 附录）：仅评测用，默认值 = 现行为。
+
+    E1/E2 有消费接线；plan_first / subagent 为契约预留，接线前解析但不生效。"""
+
+    # PCODE_MIDTURN_GOVERNANCE=off：关闭每次模型调用前的轮内治理（轮前治理保留）
+    midturn_governance: bool = True
+    # PCODE_COMPACT_SUMMARY=counts：压缩转写降为条数统计，不含工具名/参数/结果原文
+    compact_summary: Literal['full', 'counts'] = 'full'
+    # PCODE_PLAN_FIRST=on：先规划再执行的评测编排（E4，语义见 ADR-006；预留）
+    plan_first: bool = False
+    # PCODE_SUBAGENT=on：子智能体总开关（预留，恒不生效）
+    subagent: bool = False
+
+
+@dataclass
 class Config:
     api_key: str
     base_url: str
@@ -33,6 +49,8 @@ class Config:
     allow_write_dirs: list[str] = field(default_factory=list)
     # 工具往返轮次上限（WP5）：超过即熔断强制总结收尾；正整数，缺省 40
     max_tool_rounds: int = 40
+    # 消融开关（可选：缺省视同全默认，测试手工构造 Config 无需感知）
+    ablation: Ablation = field(default_factory=Ablation)
 
 
 def _read_json_config(pcode_dir: str) -> dict[str, Any]:
@@ -105,6 +123,33 @@ def load_config() -> Config:
             raise RuntimeError('maxToolRounds 必须是正整数')
         max_tool_rounds = int(raw_str)
 
+    # 消融开关（v0.6 Z7 契约，specs/README.md 附录）：默认值=现行为；
+    # 非法值报错不静默（同 approval 模式）。只读环境变量，不进 config.json。
+    ablation = Ablation()
+
+    def _env_on_off(name: str) -> bool | None:
+        raw = (os.environ.get(name) or '').lower()
+        if not raw:
+            return None
+        if raw not in ('on', 'off'):
+            raise RuntimeError(f'{name} 只能是 on 或 off')
+        return raw == 'on'
+
+    midturn = _env_on_off('PCODE_MIDTURN_GOVERNANCE')
+    if midturn is not None:
+        ablation.midturn_governance = midturn
+    plan_first = _env_on_off('PCODE_PLAN_FIRST')
+    if plan_first is not None:
+        ablation.plan_first = plan_first
+    subagent = _env_on_off('PCODE_SUBAGENT')
+    if subagent is not None:
+        ablation.subagent = subagent
+    raw_compact = (os.environ.get('PCODE_COMPACT_SUMMARY') or '').lower()
+    if raw_compact and raw_compact not in ('full', 'counts'):
+        raise RuntimeError('PCODE_COMPACT_SUMMARY 只能是 full 或 counts')
+    if raw_compact:
+        ablation.compact_summary = cast(Literal['full', 'counts'], raw_compact)
+
     missing = [
         name
         for name, value in (
@@ -132,4 +177,5 @@ def load_config() -> Config:
         approval=approval,
         allow_write_dirs=allow_write_dirs,
         max_tool_rounds=max_tool_rounds,
+        ablation=ablation,
     )
