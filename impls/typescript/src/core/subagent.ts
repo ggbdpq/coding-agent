@@ -195,3 +195,53 @@ function grantLabelFor(grantKey: string): string {
 export function fallbackCallId(): string {
   return `task-${randomUUID()}`;
 }
+
+// —— 批调度（§1 R3）——
+
+/** 只读子 Agent 的并发上限 */
+export const MAX_READONLY_CONCURRENCY = 3;
+
+/**
+ * 写类子 Agent 判定（§0 实现期细化）：声明集 ∩ 父可用集内出现任何
+ * needsPermission=true 的工具即为写类（判定以父侧工具声明为准，无第二份名单）。
+ */
+export function isWriteLikeSpec(spec: SubagentSpec, availableTools: ToolDef[]): boolean {
+  return effectiveToolSet(spec, availableTools).some((t) => t.needsPermission === true);
+}
+
+/**
+ * 一次模型回复中多个 task 调用的批执行入口（§1 R3）：
+ * - 批内出现任一写类子 Agent → 全批互斥串行（写类不与任何子 Agent 重叠；
+ *   共享工作区并行写必然冲突，ADR-005 否决方案）；
+ * - 否则只读子 Agent 最多 MAX_READONLY_CONCURRENCY 个并发，结果按声明顺序回传。
+ * 接线说明：当前 agentloop 顺序 await 各工具，批执行到达此处时实际并发=1，
+ * 上限语义仍被满足；真并行是否接入由主线程第 4 阶段决策（B-REQ-2 口径）。
+ */
+export async function scheduleSubagents(
+  specs: SubagentSpec[],
+  deps: SubagentDeps,
+  callIds?: string[]
+): Promise<SubagentResult[]> {
+  const results: SubagentResult[] = new Array(specs.length);
+  const runAt = async (i: number): Promise<void> => {
+    results[i] = await runSubagent(specs[i], {
+      ...deps,
+      parentCallId: callIds?.[i] ?? deps.parentCallId,
+    });
+  };
+  const writeLike = specs.some((s) => isWriteLikeSpec(s, deps.availableTools));
+  if (writeLike) {
+    for (let i = 0; i < specs.length; i++) await runAt(i);
+    return results;
+  }
+  let next = 0;
+  const workers = Array.from({ length: Math.min(MAX_READONLY_CONCURRENCY, specs.length) }, async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= specs.length) return;
+      await runAt(i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
