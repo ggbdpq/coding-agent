@@ -8,11 +8,16 @@ import type { ChatClient, ChatMessage } from '../kernel/types.ts';
 import type { ToolDef } from '../kernel/plugin.ts';
 import type { App } from '../kernel/app.ts';
 import { runTurn, type TurnDeps } from './agentloop.ts';
+import type { TurnMiddleware } from './middleware.ts';
+import { governanceMiddleware, newCompactBudget } from './governance.ts';
 import type { PermissionDecision, PermissionRequest } from './permission.ts';
-import type { SubagentResult, SubagentSpec, SubagentStatus } from './subagent.types.ts';
+import type { SubagentBudget, SubagentResult, SubagentSpec, SubagentStatus } from './subagent.types.ts';
 
 /** 只读缺省集（specs/subagent.md §0） */
 export const READONLY_DEFAULT_TOOLS = ['read', 'glob', 'grep', 'web_fetch'] as const;
+
+/** 子 Agent 独立预算缺省值（§4 R1）：maxRounds=8；maxTokens/timeoutMs 0=不限 */
+export const DEFAULT_SUBAGENT_BUDGET: SubagentBudget = { maxRounds: 8, maxTokens: 0, timeoutMs: 0 };
 
 /** task 工具名：子 Agent 的工具列表恒不含它（深度上限 1，§1 R2） */
 export const TASK_TOOL_NAME = 'task';
@@ -93,6 +98,27 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
 
   let status: SubagentStatus = 'ok';
   let errorMessage: string | undefined;
+
+  // §4 R1：独立预算（缺省字段按 DEFAULT_SUBAGENT_BUDGET），与父级轮次互不计入
+  const budget: SubagentBudget = { ...DEFAULT_SUBAGENT_BUDGET, ...(spec.budget ?? {}) };
+  // §6 R3：usage 汇总含全部模型调用（provider usage 口径，prompt/completion 分别求和）；
+  // 也是 Token 预算的判定输入（§4 R3）
+  const usage = { prompt_tokens: 0, completion_tokens: 0 };
+  let tokenLimitHit = false;
+  let roundsLimitSeen = false;
+
+  // §4 R3：Token 到限——当前轮执行完后不再发起下一轮（beforeModel 判定跳强制总结）。
+  // 事件词汇 limit.kind 无 tokens 取值（B-REQ-1 口径），不发 limit 事件，由 status 承载。
+  const tokenBudgetMiddleware: TurnMiddleware = {
+    name: 'subagentTokenBudget',
+    async beforeModel() {
+      if (budget.maxTokens > 0 && usage.prompt_tokens + usage.completion_tokens >= budget.maxTokens) {
+        tokenLimitHit = true;
+        return { jumpTo: 'summarize' };
+      }
+    },
+  };
+
   try {
     await runTurn(messages, {
       provider: deps.provider,
@@ -100,11 +126,26 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       app: deps.app,
       signal: deps.signal,
       check,
+      onUsage: (u) => {
+        usage.prompt_tokens += u.prompt_tokens;
+        usage.completion_tokens += u.completion_tokens;
+      },
+      onEvent: (ev) => {
+        if (ev.type === 'limit') roundsLimitSeen = true; // §4 R2：轮次到限（agentloop 既有事件）
+      },
+      // §4 R4：治理与父同规则（清理→压缩→裁剪，阈值共用 contextLimit），压缩预算独立实例；
+      // E1 消融关闭轮内治理时不挂（与父一致）。Token 预算紧随其后。
+      middleware: [
+        ...(deps.app?.config.ablation?.midturnGovernance === false ? [] : [governanceMiddleware({ compactBudget: newCompactBudget() })]),
+        tokenBudgetMiddleware,
+      ],
+      maxRounds: budget.maxRounds,
     });
   } catch (e) {
     status = 'error';
     errorMessage = (e as Error).message;
   }
+  if (status === 'ok' && (roundsLimitSeen || tokenLimitHit)) status = 'limit';
 
   // §6 R2：summary = 最终回复首行；error 携带错误要点
   const finalText = [...messages].reverse().find((m) => m.role === 'assistant' && m.content)?.content ?? '';
@@ -116,7 +157,7 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
     summary,
     findings: [],
     files_touched: [],
-    usage: { prompt_tokens: 0, completion_tokens: 0 },
+    usage: { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens },
     effective_tools: tools.map((t) => t.name), // §6 R5：收窄后的有效集进审计
   };
   return result;
