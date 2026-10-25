@@ -64,8 +64,14 @@ export async function runUserTurn(app: App, line: string, hooks: TurnHooks): Pro
       onEvent: (ev) => emit(ev), // WP0 补丁 2：中间件治理/限额事件（context_edit/limit 等）
       onUsage: (usage) => emit({ type: 'usage', ...usage }),
       // WP2：轮内治理每次模型调用前执行（skipTurnStart：轮前那次已由 governTurnStart
-      // 在用户消息入列前完成）；其余用户中间件依次内层排列（固定管线见 agentloop）
-      middleware: [governanceMiddleware({ skipTurnStart: true, compactBudget }), ...(hooks.middleware ?? [])],
+      // 在用户消息入列前完成）；其余用户中间件依次内层排列（固定管线见 agentloop）。
+      // E1 消融：TCODE_MIDTURN_GOVERNANCE=off 时不挂轮内治理中间件（轮前治理保留）
+      middleware: [
+        ...(app.config.ablation?.midturnGovernance === false
+          ? []
+          : [governanceMiddleware({ skipTurnStart: true, compactBudget })]),
+        ...(hooks.middleware ?? []),
+      ],
       maxRounds: app.config.maxToolRounds, // WP5：轮次上限可配（缺省 40）
       onMessage: (m) => app.store.append(m), // WP6：轮内每 push 一条消息就落盘
     });

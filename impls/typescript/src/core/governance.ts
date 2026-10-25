@@ -9,7 +9,7 @@ import type { AgentEvent, ChatMessage, CompletionResult, GovernanceAt } from '..
 import type { App } from '../kernel/app.ts';
 import type { TurnMiddleware, TurnState } from './middleware.ts';
 import { estimateTokens, trimContext, TRIM_PLACEHOLDER } from './trim.ts';
-import { applyCompact, planCompact, requestSummary, toolNameFor, COMPACT_MIN_MESSAGES } from './compact.ts';
+import { applyCompact, planCompact, requestSummary, toolNameFor, COMPACT_MIN_MESSAGES, type SummaryMode } from './compact.ts';
 
 /** 触发阈值：估算 > contextLimit × 0.8（严格大于，与原 turn.ts 轮前检查一致） */
 const THRESHOLD = 0.8;
@@ -73,6 +73,8 @@ interface GovernanceIO {
   commit: (next: ChatMessage[]) => void;
   emit: (ev: AgentEvent) => void;
   compactBudget: CompactBudget;
+  /** E2 消融：压缩转写模式（缺省视同 full） */
+  summaryMode?: SummaryMode;
 }
 
 /** 三步策略：清理 → 压缩（预算内，失败退裁剪、中止上抛）→ 裁剪；每步后 ≤80% 即停 */
@@ -91,7 +93,7 @@ async function governOnce(io: GovernanceIO): Promise<void> {
     if (est(io.messages) <= io.limit * THRESHOLD) return;
   }
   // 2 压缩：同轮预算内才尝试；转写为空（没有可压缩内容）时跳过
-  const plan = planCompact(io.messages, io.protectedUserIndex);
+  const plan = planCompact(io.messages, io.protectedUserIndex, io.summaryMode ?? 'full');
   if (io.compactBudget.left > 0 && io.messages.length > COMPACT_MIN_MESSAGES && plan.transcript) {
     io.compactBudget.left--;
     try {
@@ -143,6 +145,7 @@ export function governanceMiddleware(
         commit: (next) => state.replaceMessages(next),
         emit: (ev) => state.emit(ev),
         compactBudget,
+        summaryMode: state.app?.config.ablation?.compactSummary === 'counts' ? 'counts' : 'full',
       });
     },
   };
@@ -175,5 +178,6 @@ export async function governTurnStart(
     },
     emit: opts.emit,
     compactBudget: opts.compactBudget,
+    summaryMode: app.config.ablation?.compactSummary === 'counts' ? 'counts' : 'full',
   });
 }

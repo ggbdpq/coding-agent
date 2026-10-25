@@ -27,6 +27,19 @@ export interface ModelProfile {
   keyRef?: string;
 }
 
+/** 消融开关（v0.6 Z7 契约，specs/README.md 附录）：仅评测用，默认值 = v0.5 现行为。
+ * E1/E2 有消费接线；planFirst / subagent 为契约预留，接线前解析但不生效。 */
+export interface Ablation {
+  /** TCODE_MIDTURN_GOVERNANCE=off：关闭每次模型调用前的轮内治理（轮前治理保留） */
+  midturnGovernance: boolean;
+  /** TCODE_COMPACT_SUMMARY=counts：压缩转写降为条数统计，不含工具名/参数/结果原文 */
+  compactSummary: 'full' | 'counts';
+  /** TCODE_PLAN_FIRST=on：先规划再执行的评测编排（E4，语义见 ADR-006） */
+  planFirst: boolean;
+  /** TCODE_SUBAGENT=on：子智能体总开关（I3 接线前恒不生效） */
+  subagent: boolean;
+}
+
 export interface Config {
   apiKey: string;
   baseUrl: string;
@@ -64,6 +77,8 @@ export interface Config {
   activeModelProfileId?: string | null;
   /** 外部 MCP 工具服务器（stdio）；enabled 控制是否桥接进工具列表 */
   mcpServers?: McpServerConfig[];
+  /** 消融开关（可选：缺省视同全默认，测试手工构造 Config 无需感知） */
+  ablation?: Ablation;
   configError?: string;
 }
 
@@ -238,6 +253,35 @@ export function loadConfig(options: { allowIncomplete?: boolean; desktop?: boole
     .map((d) => path.resolve(d))
     .filter((d) => d.length > 0);
 
+  // 消融开关（v0.6 Z7 契约，specs/README.md 附录）：默认值=现行为；
+  // 非法值报错不静默（同 approval 模式）。只读环境变量，不进 config.json。
+  const ablation: Ablation = { midturnGovernance: true, compactSummary: 'full', planFirst: false, subagent: false };
+  const envOnOff = (name: string): boolean | undefined => {
+    const raw = (process.env[name] ?? '').toLowerCase();
+    if (!raw) return undefined;
+    if (raw !== 'on' && raw !== 'off') {
+      const message = `${name} 只能是 on 或 off`;
+      if (!options.allowIncomplete) throw new Error(message);
+      configError = message;
+      return undefined;
+    }
+    return raw === 'on';
+  };
+  const midturnGovernance = envOnOff('TCODE_MIDTURN_GOVERNANCE');
+  if (midturnGovernance !== undefined) ablation.midturnGovernance = midturnGovernance;
+  const planFirst = envOnOff('TCODE_PLAN_FIRST');
+  if (planFirst !== undefined) ablation.planFirst = planFirst;
+  const subagent = envOnOff('TCODE_SUBAGENT');
+  if (subagent !== undefined) ablation.subagent = subagent;
+  const rawCompactSummary = (process.env.TCODE_COMPACT_SUMMARY ?? '').toLowerCase();
+  if (rawCompactSummary && rawCompactSummary !== 'full' && rawCompactSummary !== 'counts') {
+    const message = 'TCODE_COMPACT_SUMMARY 只能是 full 或 counts';
+    if (!options.allowIncomplete) throw new Error(message);
+    configError = message;
+  } else if (rawCompactSummary) {
+    ablation.compactSummary = rawCompactSummary as Ablation['compactSummary'];
+  }
+
   const missing = [
     ['TCODE_API_KEY', apiKey] as const,
     ['TCODE_BASE_URL', baseUrl] as const,
@@ -262,7 +306,7 @@ export function loadConfig(options: { allowIncomplete?: boolean; desktop?: boole
     : apiKey === selected.apiKey) : false;
   const activeModelProfileId = selected && keyMatches && selected.baseUrl === baseUrl && selected.model === model
     && selected.protocol === protocol && selected.contextLimit === contextLimit ? selected.id : null;
-  return { apiKey, baseUrl, model, protocol, approval, allowWriteDirs, afterTurn: file.afterTurn, beforeTurn: file.beforeTurn, contextLimit, maxToolRounds, tcodeDir, modelProfiles: file.modelProfiles ?? [], mcpServers: file.mcpServers ?? [], activeModelProfileId,
+  return { apiKey, baseUrl, model, protocol, approval, allowWriteDirs, afterTurn: file.afterTurn, beforeTurn: file.beforeTurn, contextLimit, maxToolRounds, tcodeDir, modelProfiles: file.modelProfiles ?? [], mcpServers: file.mcpServers ?? [], activeModelProfileId, ablation,
     ...(options.allowIncomplete ? { workspace: file.workspace || (options.desktop ? '' : process.cwd()), projects: file.projects ?? [], archivedProjects: file.archivedProjects ?? [], preferences: file.preferences ?? { ...defaultPreferences }, configError } : {}),
   };
 }

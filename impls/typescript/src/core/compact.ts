@@ -13,6 +13,10 @@ const MIN_MESSAGES = 5; // system + 至少 4 条对话才值得压缩
 const TAIL_KEEP = 4; // 保留最近多少条原文（摘要之外，任务细节不丢）
 const ARGS_CLIP = 200; // 摘要转写里工具参数截断长度
 const RESULT_CLIP = 300; // 摘要转写里工具结果截断长度
+
+/** 摘要转写模式（E2 消融，specs/README.md 附录）：full=带工具名与截断片段（默认）；
+ * counts=工具调用只计次数、工具结果只计规模（不含工具名/参数/原文） */
+export type SummaryMode = 'full' | 'counts';
 /** compact 准入下限（R4）：治理路径复用同一门槛 */
 export const COMPACT_MIN_MESSAGES = MIN_MESSAGES;
 const SUMMARY_SYSTEM = '你是会话摘要器：只输出摘要正文，用简体中文，尽量精炼。';
@@ -52,12 +56,28 @@ export function toolNameFor(messages: readonly ChatMessage[], toolIndex: number)
   return undefined;
 }
 
-/** 摘要区渲染：工具调用/结果带工具名与截断片段，纯文本保持 `role: 内容` */
-function renderSummaryRegion(messages: readonly ChatMessage[], from: number, to: number): string {
+/** 摘要区渲染：工具调用/结果带工具名与截断片段，纯文本保持 `role: 内容`；
+ * counts 模式把工具信息降为条数统计（E2 对照信息贫化摘要） */
+function renderSummaryRegion(
+  messages: readonly ChatMessage[],
+  from: number,
+  to: number,
+  mode: SummaryMode = 'full'
+): string {
   const lines: string[] = [];
   for (let i = from; i < to; i++) {
     const m = messages[i];
     if (!m) continue;
+    if (mode === 'counts') {
+      if (m.role === 'assistant' && m.tool_calls?.length) {
+        lines.push(`${m.role}: (tool_calls: ${m.tool_calls.length} 个)`);
+        continue;
+      }
+      if (m.role === 'tool') {
+        lines.push(`tool: (输出 ${(m.content ?? '').length} 字符)`);
+        continue;
+      }
+    }
     if (m.role === 'assistant' && m.tool_calls?.length) {
       if (m.content) lines.push(`${m.role}: ${m.content}`);
       for (const c of m.tool_calls) {
@@ -91,17 +111,21 @@ export interface CompactPlan {
  *   [1, mark) ∪ 其后超出尾部保留的完整配对 [mark+1, keepStart)，keepStart 从 len−TAIL_KEEP
  *   扫到配对安全边界（user/assistant 开头）。
  */
-export function planCompact(messages: readonly ChatMessage[], protectedUserIndex = -1): CompactPlan {
+export function planCompact(
+  messages: readonly ChatMessage[],
+  protectedUserIndex = -1,
+  summaryMode: SummaryMode = 'full'
+): CompactPlan {
   if (protectedUserIndex >= 1) {
     const keepStart = pickPairSafeStart(messages, Math.max(protectedUserIndex + 1, messages.length - TAIL_KEEP));
     const transcript = [
-      renderSummaryRegion(messages, 1, protectedUserIndex),
-      renderSummaryRegion(messages, protectedUserIndex + 1, keepStart),
+      renderSummaryRegion(messages, 1, protectedUserIndex, summaryMode),
+      renderSummaryRegion(messages, protectedUserIndex + 1, keepStart, summaryMode),
     ].filter(Boolean).join('\n');
     return { transcript, keepStart, protectedUserIndex };
   }
   const keepStart = pickTailStart(messages, Math.max(1, messages.length - TAIL_KEEP));
-  return { transcript: renderSummaryRegion(messages, 1, keepStart), keepStart, protectedUserIndex: -1 };
+  return { transcript: renderSummaryRegion(messages, 1, keepStart, summaryMode), keepStart, protectedUserIndex: -1 };
 }
 
 /** 纯函数：按计划与摘要正文产出改写后的消息序列（不改动入参） */
@@ -154,7 +178,9 @@ export async function compactContext(
     throw new Error('对话太短，没什么可压缩的');
   }
   const before = estimateTokens(messages);
-  const plan = planCompact(messages);
+  // E2 消融：压缩转写随 ablation.compactSummary 切换（缺省视同 full）
+  const summaryMode: SummaryMode = app.config.ablation?.compactSummary === 'counts' ? 'counts' : 'full';
+  const plan = planCompact(messages, -1, summaryMode);
   const summary = await requestSummary((msgs) => app.provider.chat(msgs, opts), plan.transcript, opts.signal);
 
   // 成功才动历史：system + 摘要 + 尾部原文（切片点配对安全）
