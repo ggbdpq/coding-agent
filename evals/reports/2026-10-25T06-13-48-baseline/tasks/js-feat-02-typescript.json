@@ -1,0 +1,173 @@
+{
+  "task_id": "js-feat-02",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 128,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 128,
+    "stdout_tail": "\n[tool] read {\"file_path\":\"src/stats.js\"}\n[result]      1\t// 基础统计工具 (1ms)\n\n[tool] edit {\"file_path\":\"src/stats.js\",\"old_string\":\"module.exports = { mean };\",\"new_string\":\"function median(nums) {\\n  if (nums.length === 0) return null;\\n  const sort\n[result] 已替换 src/stats.js 中 1 处内容 (1ms)\n已新增 median：复制后排序取中位，空数组返回 null，不影响输入与 mean。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS median 语义完整",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "86b6c25d-ffbd-4ac4-bef4-256a32e580e8",
+      "ts": "2026-10-25T06:13:40.030Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "src/stats.js 目前只导出 mean。请新增 median 并加入导出：奇数个取中间值，偶数个取中间两数的算术平均，空数组返回 null。median 不修改输入数组。",
+      "ts": "2026-10-25T06:13:40.030Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:40.039Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "src/stats.js"
+      },
+      "ts": "2026-10-25T06:13:40.040Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t// 基础统计工具",
+      "output": "     1\t// 基础统计工具\n     2\tfunction mean(nums) {\n     3\t  if (nums.length === 0) return null;\n     4\t  return nums.reduce((a, b) => a + b, 0) / nums.length;\n     5\t}\n     6\t\n     7\tmodule.exports = { mean };\n     8\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:40.041Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:40.042Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "edit",
+      "args": {
+        "file_path": "src/stats.js",
+        "old_string": "module.exports = { mean };",
+        "new_string": "function median(nums) {\n  if (nums.length === 0) return null;\n  const sorted = [...nums].sort((a, b) => a - b);\n  const mid = Math.floor(sorted.length / 2);\n  return sorted.length % 2 === 1\n    ? sorted[mid]\n    : (sorted[mid - 1] + sorted[mid]) / 2;\n}\n\nmodule.exports = { mean, median };"
+      },
+      "ts": "2026-10-25T06:13:40.042Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "edit",
+      "summary": "已替换 src/stats.js 中 1 处内容",
+      "output": "已替换 src/stats.js 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:40.043Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已新增 median：复制后排序取中位，空数",
+      "ts": "2026-10-25T06:13:40.044Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "组返回 null，不影响输入与 mean。",
+      "ts": "2026-10-25T06:13:40.044Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:40.044Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T06:13:40.044Z",
+      "session_id": "2026-10-25T06-13-40-030Z-4huf.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "src/stats.js"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 3,
+    "source_events": "events.jsonl",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 818,
+    "wall_ms": 128
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-feat-02-typescript-tVKi0k",
+  "config_name": "baseline"
+}

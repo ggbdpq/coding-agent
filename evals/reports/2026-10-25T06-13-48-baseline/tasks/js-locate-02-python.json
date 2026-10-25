@@ -1,0 +1,55 @@
+{
+  "task_id": "js-locate-02",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 71,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 71,
+    "stdout_tail": "\n[tool] grep {\"pattern\": \"toDateString|new Date\"}\n[result] ./src/export/report.js:2:const { toDateString } = require('../util/date'); (6ms)\n\n[tool] read {\"file_path\": \"src/util/date.js\"}\n[result]      1\t// 共享日期工具：入参为毫秒时间戳 (0ms)\n\n[tool] read {\"file_path\": \"src/export/report.js\"}\n[result]      1\t// 报表导出：行记录的 ts 是毫秒时间戳 (0ms)\n\n[tool] read {\"file_path\": \"src/web/api.js\"}\n[result]      1\t// Web 层：角标同样使用毫秒时间戳 (0ms)\n\n[tool] edit {\"file_path\": \"src/util/date.js\", \"old_string\": \"function toDateString(epochMs) {\\n  const d = new Date(epochMs * 1000);\\n  return d.toISOString().slice(0, 10);\n[result] 已替换 src/util/date.js 中 1 处内容 (0ms)\n根因在共享工具：入参已是毫秒却再乘 1000 造成二次放大。已去除放大，两个调用方（毫秒语义）行为随之恢复。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 根因修复且两处调用一致",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "src/util/date.js"
+  ],
+  "metrics": {
+    "rounds": 6,
+    "tool_calls": 5,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 4650,
+    "completion_tokens": 144,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 6,
+    "trajectory_requests": 6,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 5,
+    "provider_prompt_tokens": 4650,
+    "provider_completion_tokens": 144,
+    "est_prompt_tokens": 3137,
+    "wall_ms": 71
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-locate-02-python-sCoWgZ",
+  "config_name": "baseline"
+}

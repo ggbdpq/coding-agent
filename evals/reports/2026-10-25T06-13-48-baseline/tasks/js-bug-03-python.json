@@ -1,0 +1,55 @@
+{
+  "task_id": "js-bug-03",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 65,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 65,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"src/monthly.js\"}\n[result]      1\t// 用法：node src/monthly.js <ISO日期...> (0ms)\n\n[tool] edit {\"file_path\": \"src/monthly.js\", \"old_string\": \"const month = String(d.getMonth()).padStart(2, '0');\", \"new_string\": \"const month = String(d.getMonth() + 1).padS\n[result] 已替换 src/monthly.js 中 1 处内容 (0ms)\n已修复：getMonth() 返回 0-based 月份，补 +1 换算为人类月份。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "NaN-NaN: 2\nPASS 月份标签与 CLI 输出正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "src/monthly.js"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 1200,
+    "wall_ms": 65
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-bug-03-python-syLMLe",
+  "config_name": "baseline"
+}

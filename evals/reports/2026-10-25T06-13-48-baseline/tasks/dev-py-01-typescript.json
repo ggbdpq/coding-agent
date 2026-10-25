@@ -1,0 +1,173 @@
+{
+  "task_id": "dev-py-01",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 122,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 122,
+    "stdout_tail": "\n[tool] read {\"file_path\":\"greet.py\"}\n[result]      1\t# 开发集脚手架：仅供运行器调试，不属于正式评测任务 (1ms)\n\n[tool] edit {\"file_path\":\"greet.py\",\"old_string\":\"Helllo\",\"new_string\":\"Hello\"}\n[result] 已替换 greet.py 中 1 处内容 (0ms)\n已修复拼写：Helllo → Hello。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS greet 输出正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "b9c9bedb-bd86-404a-b867-82b598be6f93",
+      "ts": "2026-10-25T06:13:47.838Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "运行 python3.13 greet.py 输出的问候语拼错了：Helllo 应为 Hello。请修正 greet.py 并保证输出恰好为 Hello, 评测。",
+      "ts": "2026-10-25T06:13:47.838Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:47.847Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "greet.py"
+      },
+      "ts": "2026-10-25T06:13:47.848Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t# 开发集脚手架：仅供运行器调试，不属于正式评测任务",
+      "output": "     1\t# 开发集脚手架：仅供运行器调试，不属于正式评测任务\n     2\tname = \"评测\"\n     3\tprint(f\"Helllo, {name}\")\n     4\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:47.849Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:47.849Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "edit",
+      "args": {
+        "file_path": "greet.py",
+        "old_string": "Helllo",
+        "new_string": "Hello"
+      },
+      "ts": "2026-10-25T06:13:47.850Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "edit",
+      "summary": "已替换 greet.py 中 1 处内容",
+      "output": "已替换 greet.py 中 1 处内容",
+      "ms": 0,
+      "ts": "2026-10-25T06:13:47.850Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已修复拼写：Helll",
+      "ts": "2026-10-25T06:13:47.851Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "o → Hello。",
+      "ts": "2026-10-25T06:13:47.851Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:47.851Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T06:13:47.851Z",
+      "session_id": "2026-10-25T06-13-47-837Z-w170.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "greet.py"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 3,
+    "source_events": "events.jsonl",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 620,
+    "wall_ms": 122
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-dev-py-01-typescript-ZOSFYV",
+  "config_name": "baseline"
+}

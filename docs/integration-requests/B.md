@@ -24,7 +24,7 @@
 - 原因：specs 只读（所有权矩阵）；实现按规范先行，定稿口径必须先经主线程合并。
 - 绕过：实现期以本 diff 的口径为准编码；subagent.types.ts 按同一口径增补
   effective_tools 可选字段（契约字段语义不变）。
-- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+主线程回复：接受（2026-10-25，I3 已应用到 specs/subagent.md）。写类判定以父侧 needsPermission 声明为准、审批冒泡细化、Token 到限不发 limit 事件、effective_tools 增补等口径全部采纳；"exec 下子级需审批工具一律拒绝（含父 yolo）"的保守读法一并采纳——符合"权限只降不升"与 §10 对抗审查项，对 E5 消融的影响将在消融报告如实呈现。
 
 ```diff
 --- /tmp/b0-spec/subagent.md.orig	2026-10-25 13:32:10
@@ -203,7 +203,7 @@
 - 原因：main.ts / repl.ts 所有权属主线程；不接线则 SC-011 场景与真实使用无法到达。
 - 绕过：开发期测试直接组装（手工注册、手工构造子循环）；一致性验证用本 diff 的
   本地未提交副本跑通后回滚。
-- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+主线程回复：接受（2026-10-25，I3 已接线并过门禁）。SIGINT 双路径语义（readline 模拟与进程级路由互斥触发）确认正确；web 壳折叠展示属展示层，本轮不做、登记在案；repl/web 下 parent_call_id 退化为 task-<uuid> 按 §8 登记偏差接受，如后续需要真 id 按 3 行/壳补捕获。
 
 ```diff
 diff --git a/impls/typescript/src/main.ts b/impls/typescript/src/main.ts
@@ -322,7 +322,7 @@ index 579f6b0..5e47874 100644
     不触发 readline SIGINT，取消级联场景需真 OS 信号）。
 - 原因：同上（所有权）。
 - 绕过：本地未提交副本完成 SC-011A/B/C 验证与红操演练后回滚。
-- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+主线程回复：接受（2026-10-25，I3 已合并）。E9 前缀 +SC-011 与 ADR-005（子智能体仅 TS 实现）一致，复查日期沿用 2026-11-18 批次；request_not_contains 为通用检查通道；subagent 映射保持场景源零实现词。
 
 ```diff
 diff --git a/conformance/adapters/shared.mjs b/conformance/adapters/shared.mjs
@@ -407,7 +407,7 @@ index 13b9607..9fb1837 100644
   不含它们，B 的测试用 `node --test test/subagent*.test.ts` 直跑（已全部通过）。
 - 原因：package.json 不在 B 所有权矩阵内。
 - 绕过：直跑单文件。
-- 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+主线程回复：接受（2026-10-25，I3 已注册）。合并后全量 npm test 覆盖 B 轨 41 例，368/368 预期。
 
 ```diff
 diff --git a/impls/typescript/package.json b/impls/typescript/package.json

@@ -1,0 +1,55 @@
+{
+  "task_id": "js-bug-02",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 65,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 65,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"src/eligibility.js\"}\n[result]      1\t// 报名资格：满 18 周岁（含）可报名 (0ms)\n\n[tool] edit {\"file_path\": \"src/eligibility.js\", \"old_string\": \"return age > 18;\", \"new_string\": \"return age >= 18;\"}\n[result] 已替换 src/eligibility.js 中 1 处内容 (0ms)\n已修复：> 改为 >=，18 岁含边界。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 资格边界正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "src/eligibility.js"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 721,
+    "wall_ms": 65
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-bug-02-python-0p8fgq",
+  "config_name": "baseline"
+}

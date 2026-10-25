@@ -1,0 +1,552 @@
+{
+  "task_id": "js-refactor-03",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 144,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 144,
+    "stdout_tail": "grep {\"pattern\":\"maxRetry|retries|max_retries\"}\n[result] ./src/jobs/sync.js:5:  const max_retries = loadConfig().max_retries ?? 1; (15ms)\n\n[tool] read {\"file_path\":\"config/config.json\"}\n[result]      1\t{ (1ms)\n\n[tool] read {\"file_path\":\"src/config-loader.js\"}\n[result]      1\t// 读取 config/config.json 并规范化后交给各模块 (1ms)\n\n[tool] read {\"file_path\":\"src/net/retry.js\"}\n[result]      1\t// 网络重试 (0ms)\n\n[tool] read {\"file_path\":\"src/api/client.js\"}\n[result]      1\t// API 客户端 (1ms)\n\n[tool] read {\"file_path\":\"src/jobs/sync.js\"}\n[result]      1\t// 定时同步任务 (1ms)\n\n[tool] edit {\"file_path\":\"config/config.json\",\"old_string\":\"\\\"maxRetry\\\": 4\",\"new_string\":\"\\\"maxRetries\\\": 4\"}\n[result] 已替换 config/config.json 中 1 处内容 (1ms)\n\n[tool] edit {\"file_path\":\"src/config-loader.js\",\"old_string\":\"    maxRetries: raw.maxRetry ?? 3,\",\"new_string\":\"    maxRetries: raw.maxRetries ?? 3,\"}\n[result] 已替换 src/config-loader.js 中 1 处内容 (1ms)\n\n[tool] edit {\"file_path\":\"src/net/retry.js\",\"old_string\":\"  return config.maxRetry ?? 3;\",\"new_string\":\"  return config.maxRetries ?? 3;\"}\n[result] 已替换 src/net/retry.js 中 1 处内容 (1ms)\n\n[tool] edit {\"file_path\":\"src/api/client.js\",\"old_string\":\"  const retries = loadConfig().retries ?? 2;\",\"new_string\":\"  const retries = loadConfig().maxRetries ?? 2;\"}\n[result] 已替换 src/api/client.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\":\"src/jobs/sync.js\",\"old_string\":\"  const max_retries = loadConfig().max_retries ?? 1;\",\"new_string\":\"  const max_retries = loadConfig().maxRetries \n[result] 已替换 src/jobs/sync.js 中 1 处内容 (1ms)\n\n[tool] edit {\"file_path\":\"src/jobs/sync.js\",\"old_string\":\"  const max_retries = loadConfig().maxRetries ?? 1;\",\"new_string\":\"  const maxRetries = loadConfig().maxRetries ??\n[result] 已替换 src/jobs/sync.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\":\"src/jobs/sync.js\",\"old_string\":\"  for (let i = 0; i <= max_retries; i++) {\",\"new_string\":\"  for (let i = 0; i <= maxRetries; i++) {\"}\n[result] 已替换 src/jobs/sync.js 中 1 处内容 (0ms)\n已统一为 maxRetries：config.json 与四个消费模块全部改齐，行为与默认值不变。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 键名统一且行为不变",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "aaf18046-ce7c-4059-9902-4f1731e0c966",
+      "ts": "2026-10-25T06:13:42.953Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "重试次数这个配置在代码库里一共出现三种键名：config/config.json 里的 maxRetry、src/net/retry.js 读取的 maxRetry、src/api/client.js 读取的 retries、src/jobs/sync.js 读取的 max_retries。请统一为 camelCase 的 maxRetries：修改配置文件与全部读取点，并同步 src/config-loader.js（它把原始配置规范化后交给各模块）。统一后行为不变：config.json 写 \"maxRetries\": 5 时，四个消费模块拿到的都是 5。",
+      "ts": "2026-10-25T06:13:42.953Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.962Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "grep",
+      "args": {
+        "pattern": "maxRetry|retries|max_retries"
+      },
+      "ts": "2026-10-25T06:13:42.963Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "grep",
+      "summary": "./src/jobs/sync.js:5:  const max_retries = loadConfig().max_retries ?? 1;",
+      "output": "./src/jobs/sync.js:5:  const max_retries = loadConfig().max_retries ?? 1;\n./src/jobs/sync.js:6:  for (let i = 0; i <= max_retries; i++) {\n./src/api/client.js:5:  const retries = loadConfig().retries ?? 2;\n./src/api/client.js:7:  for (let i = 0; i <= retries; i++) {\n./src/config-loader.js:15:    maxRetries: raw.maxRetry ?? 3,\n./src/net/retry.js:6:  return config.maxRetry ?? 3;\n./config/config.json:3:  \"maxRetry\": 4",
+      "ms": 15,
+      "ts": "2026-10-25T06:13:42.978Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.979Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "read",
+      "args": {
+        "file_path": "config/config.json"
+      },
+      "ts": "2026-10-25T06:13:42.979Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "read",
+      "summary": "     1\t{",
+      "output": "     1\t{\n     2\t  \"timeout_ms\": 3000,\n     3\t  \"maxRetry\": 4\n     4\t}\n     5\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.980Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.980Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_3",
+      "name": "read",
+      "args": {
+        "file_path": "src/config-loader.js"
+      },
+      "ts": "2026-10-25T06:13:42.980Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_3",
+      "name": "read",
+      "summary": "     1\t// 读取 config/config.json 并规范化后交给各模块",
+      "output": "     1\t// 读取 config/config.json 并规范化后交给各模块\n     2\tconst fs = require('fs');\n     3\tconst path = require('path');\n     4\t\n     5\tfunction loadConfig() {\n     6\t  const file = path.join(__dirname, '..', 'config', 'config.json');\n     7\t  let raw = {};\n     8\t  try {\n     9\t    raw = JSON.parse(fs.readFileSync(file, 'utf8'));\n    10\t  } catch {\n    11\t    raw = {};\n    12\t  }\n    13\t  return {\n    14\t    timeoutMs: raw.timeout_ms ?? raw.timeoutMs ?? 5000,\n    15\t    maxRetries: raw.maxRetry ?? 3,\n    16\t  };\n    17\t}\n    18\t\n    19\tmodule.exports = { loadConfig };\n    20\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.981Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 850,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.981Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_4",
+      "name": "read",
+      "args": {
+        "file_path": "src/net/retry.js"
+      },
+      "ts": "2026-10-25T06:13:42.982Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_4",
+      "name": "read",
+      "summary": "     1\t// 网络重试",
+      "output": "     1\t// 网络重试\n     2\tconst { loadConfig } = require('../config-loader');\n     3\t\n     4\tfunction maxAttempts() {\n     5\t  const config = loadConfig();\n     6\t  return config.maxRetry ?? 3;\n     7\t}\n     8\t\n     9\tfunction attempt(fn) {\n    10\t  let last;\n    11\t  for (let i = 0; i < maxAttempts(); i++) {\n    12\t    try { return fn(i); } catch (e) { last = e; }\n    13\t  }\n    14\t  throw last;\n    15\t}\n    16\t\n    17\tmodule.exports = { attempt, maxAttempts };\n    18\t",
+      "ms": 0,
+      "ts": "2026-10-25T06:13:42.982Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1000,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.982Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_5",
+      "name": "read",
+      "args": {
+        "file_path": "src/api/client.js"
+      },
+      "ts": "2026-10-25T06:13:42.982Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_5",
+      "name": "read",
+      "summary": "     1\t// API 客户端",
+      "output": "     1\t// API 客户端\n     2\tconst { loadConfig } = require('../config-loader');\n     3\t\n     4\tfunction send(transport, payload) {\n     5\t  const retries = loadConfig().retries ?? 2;\n     6\t  let last;\n     7\t  for (let i = 0; i <= retries; i++) {\n     8\t    try { return transport(payload, i); } catch (e) { last = e; }\n     9\t  }\n    10\t  throw last;\n    11\t}\n    12\t\n    13\tmodule.exports = { send };\n    14\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.983Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1150,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.983Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_6",
+      "name": "read",
+      "args": {
+        "file_path": "src/jobs/sync.js"
+      },
+      "ts": "2026-10-25T06:13:42.983Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_6",
+      "name": "read",
+      "summary": "     1\t// 定时同步任务",
+      "output": "     1\t// 定时同步任务\n     2\tconst { loadConfig } = require('../config-loader');\n     3\t\n     4\tfunction sync(runner) {\n     5\t  const max_retries = loadConfig().max_retries ?? 1;\n     6\t  for (let i = 0; i <= max_retries; i++) {\n     7\t    const result = runner(i);\n     8\t    if (result.ok) return result;\n     9\t  }\n    10\t  return { ok: false };\n    11\t}\n    12\t\n    13\tmodule.exports = { sync };\n    14\t",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.984Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1300,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.984Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_7",
+      "name": "edit",
+      "args": {
+        "file_path": "config/config.json",
+        "old_string": "\"maxRetry\": 4",
+        "new_string": "\"maxRetries\": 4"
+      },
+      "ts": "2026-10-25T06:13:42.984Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_7",
+      "name": "edit",
+      "summary": "已替换 config/config.json 中 1 处内容",
+      "output": "已替换 config/config.json 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.985Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1450,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.985Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_8",
+      "name": "edit",
+      "args": {
+        "file_path": "src/config-loader.js",
+        "old_string": "    maxRetries: raw.maxRetry ?? 3,",
+        "new_string": "    maxRetries: raw.maxRetries ?? 3,"
+      },
+      "ts": "2026-10-25T06:13:42.985Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_8",
+      "name": "edit",
+      "summary": "已替换 src/config-loader.js 中 1 处内容",
+      "output": "已替换 src/config-loader.js 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.986Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1600,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.986Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_9",
+      "name": "edit",
+      "args": {
+        "file_path": "src/net/retry.js",
+        "old_string": "  return config.maxRetry ?? 3;",
+        "new_string": "  return config.maxRetries ?? 3;"
+      },
+      "ts": "2026-10-25T06:13:42.986Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_9",
+      "name": "edit",
+      "summary": "已替换 src/net/retry.js 中 1 处内容",
+      "output": "已替换 src/net/retry.js 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.987Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1750,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.987Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_10",
+      "name": "edit",
+      "args": {
+        "file_path": "src/api/client.js",
+        "old_string": "  const retries = loadConfig().retries ?? 2;",
+        "new_string": "  const retries = loadConfig().maxRetries ?? 2;"
+      },
+      "ts": "2026-10-25T06:13:42.988Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_10",
+      "name": "edit",
+      "summary": "已替换 src/api/client.js 中 1 处内容",
+      "output": "已替换 src/api/client.js 中 1 处内容",
+      "ms": 0,
+      "ts": "2026-10-25T06:13:42.988Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 1900,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.988Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_11",
+      "name": "edit",
+      "args": {
+        "file_path": "src/jobs/sync.js",
+        "old_string": "  const max_retries = loadConfig().max_retries ?? 1;",
+        "new_string": "  const max_retries = loadConfig().maxRetries ?? 1;"
+      },
+      "ts": "2026-10-25T06:13:42.988Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_11",
+      "name": "edit",
+      "summary": "已替换 src/jobs/sync.js 中 1 处内容",
+      "output": "已替换 src/jobs/sync.js 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T06:13:42.989Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 2050,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.989Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_12",
+      "name": "edit",
+      "args": {
+        "file_path": "src/jobs/sync.js",
+        "old_string": "  const max_retries = loadConfig().maxRetries ?? 1;",
+        "new_string": "  const maxRetries = loadConfig().maxRetries ?? 1;"
+      },
+      "ts": "2026-10-25T06:13:42.989Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_12",
+      "name": "edit",
+      "summary": "已替换 src/jobs/sync.js 中 1 处内容",
+      "output": "已替换 src/jobs/sync.js 中 1 处内容",
+      "ms": 0,
+      "ts": "2026-10-25T06:13:42.989Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 2200,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.990Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_13",
+      "name": "edit",
+      "args": {
+        "file_path": "src/jobs/sync.js",
+        "old_string": "  for (let i = 0; i <= max_retries; i++) {",
+        "new_string": "  for (let i = 0; i <= maxRetries; i++) {"
+      },
+      "ts": "2026-10-25T06:13:42.990Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_13",
+      "name": "edit",
+      "summary": "已替换 src/jobs/sync.js 中 1 处内容",
+      "output": "已替换 src/jobs/sync.js 中 1 处内容",
+      "ms": 0,
+      "ts": "2026-10-25T06:13:42.990Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已统一为 maxRetries：config.js",
+      "ts": "2026-10-25T06:13:42.991Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "on 与四个消费模块全部改齐，行为与默认值不变。",
+      "ts": "2026-10-25T06:13:42.991Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 2350,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T06:13:42.991Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T06:13:42.991Z",
+      "session_id": "2026-10-25T06-13-42-953Z-zdxn.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "config/config.json",
+    "src/api/client.js",
+    "src/config-loader.js",
+    "src/jobs/sync.js",
+    "src/net/retry.js"
+  ],
+  "metrics": {
+    "rounds": 14,
+    "tool_calls": 13,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 19250,
+    "completion_tokens": 336,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 14,
+    "source_events": "events.jsonl",
+    "provider_requests": 14,
+    "trajectory_requests": 14,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 13,
+    "provider_prompt_tokens": 19250,
+    "provider_completion_tokens": 336,
+    "est_prompt_tokens": 14022,
+    "wall_ms": 144
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-refactor-03-typescript-idqlZD",
+  "config_name": "baseline"
+}

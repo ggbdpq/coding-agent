@@ -1,0 +1,59 @@
+{
+  "task_id": "js-refactor-03",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 89,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 89,
+    "stdout_tail": "tries|max_retries\"}\n[result] ./src/jobs/sync.js:5:  const max_retries = loadConfig().max_retries ?? 1; (8ms)\n\n[tool] read {\"file_path\": \"config/config.json\"}\n[result]      1\t{ (0ms)\n\n[tool] read {\"file_path\": \"src/config-loader.js\"}\n[result]      1\t// 读取 config/config.json 并规范化后交给各模块 (0ms)\n\n[tool] read {\"file_path\": \"src/net/retry.js\"}\n[result]      1\t// 网络重试 (0ms)\n\n[tool] read {\"file_path\": \"src/api/client.js\"}\n[result]      1\t// API 客户端 (0ms)\n\n[tool] read {\"file_path\": \"src/jobs/sync.js\"}\n[result]      1\t// 定时同步任务 (0ms)\n\n[tool] edit {\"file_path\": \"config/config.json\", \"old_string\": \"\\\"maxRetry\\\": 4\", \"new_string\": \"\\\"maxRetries\\\": 4\"}\n[result] 已替换 config/config.json 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/config-loader.js\", \"old_string\": \"    maxRetries: raw.maxRetry ?? 3,\", \"new_string\": \"    maxRetries: raw.maxRetries ?? 3,\"}\n[result] 已替换 src/config-loader.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/net/retry.js\", \"old_string\": \"  return config.maxRetry ?? 3;\", \"new_string\": \"  return config.maxRetries ?? 3;\"}\n[result] 已替换 src/net/retry.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/api/client.js\", \"old_string\": \"  const retries = loadConfig().retries ?? 2;\", \"new_string\": \"  const retries = loadConfig().maxRetries ?? 2;\"\n[result] 已替换 src/api/client.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/jobs/sync.js\", \"old_string\": \"  const max_retries = loadConfig().max_retries ?? 1;\", \"new_string\": \"  const max_retries = loadConfig().maxRet\n[result] 已替换 src/jobs/sync.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/jobs/sync.js\", \"old_string\": \"  const max_retries = loadConfig().maxRetries ?? 1;\", \"new_string\": \"  const maxRetries = loadConfig().maxRetri\n[result] 已替换 src/jobs/sync.js 中 1 处内容 (0ms)\n\n[tool] edit {\"file_path\": \"src/jobs/sync.js\", \"old_string\": \"  for (let i = 0; i <= max_retries; i++) {\", \"new_string\": \"  for (let i = 0; i <= maxRetries; i++) {\"}\n[result] 已替换 src/jobs/sync.js 中 1 处内容 (0ms)\n已统一为 maxRetries：config.json 与四个消费模块全部改齐，行为与默认值不变。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 键名统一且行为不变",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "config/config.json",
+    "src/api/client.js",
+    "src/config-loader.js",
+    "src/jobs/sync.js",
+    "src/net/retry.js"
+  ],
+  "metrics": {
+    "rounds": 14,
+    "tool_calls": 13,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 19250,
+    "completion_tokens": 336,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 14,
+    "trajectory_requests": 14,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 13,
+    "provider_prompt_tokens": 19250,
+    "provider_completion_tokens": 336,
+    "est_prompt_tokens": 14004,
+    "wall_ms": 89
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-js-refactor-03-python-JnXHKI",
+  "config_name": "baseline"
+}
