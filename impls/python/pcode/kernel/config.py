@@ -31,6 +31,8 @@ class Config:
     # 写白名单（R4）：位于这些目录内的 write/edit 免确认（Path.resolve 归一化的绝对路径）。
     # bash/web_fetch 不受白名单影响（命令级操作无法按路径约束），仍逐次确认。
     allow_write_dirs: list[str] = field(default_factory=list)
+    # 工具往返轮次上限（WP5）：超过即熔断强制总结收尾；正整数，缺省 40
+    max_tool_rounds: int = 40
 
 
 def _read_json_config(pcode_dir: str) -> dict[str, Any]:
@@ -92,6 +94,17 @@ def load_config() -> Config:
         raw_dirs = env_dirs.split(os.pathsep)
     allow_write_dirs = [str(Path(d).resolve()) for d in raw_dirs if d and d.strip()]
 
+    # WP5：工具往返轮次上限——必须正整数，非法值报错且信息含字段名，不静默回退默认。
+    # PCODE_MAX_TOOL_ROUNDS：环境变量入口（conformance 场景级配置 max_tool_rounds 的映射通道，
+    # 与 PCODE_CONTEXT_LIMIT 同模式；env 是字符串，非法同样报错不静默）
+    max_tool_rounds = 40
+    raw_rounds: Any = os.environ.get('PCODE_MAX_TOOL_ROUNDS') or file_config.get('maxToolRounds')
+    if raw_rounds is not None and str(raw_rounds).strip() != '':
+        raw_str = str(raw_rounds).strip()
+        if not re.fullmatch(r'\d+', raw_str) or int(raw_str) <= 0:
+            raise RuntimeError('maxToolRounds 必须是正整数')
+        max_tool_rounds = int(raw_str)
+
     missing = [
         name
         for name, value in (
@@ -118,4 +131,5 @@ def load_config() -> Config:
         pcode_dir=pcode_dir,
         approval=approval,
         allow_write_dirs=allow_write_dirs,
+        max_tool_rounds=max_tool_rounds,
     )

@@ -91,6 +91,10 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
                 on_tool_error=lambda call_id, name, kind, detail: emit(
                     ToolError(call_id=call_id, name=name, kind=kind, detail=detail)
                 ),
+                # WP0 补丁 2：中间件/限额事件（limit 等）经 on_event 到达壳
+                on_event=emit,
+                # WP5：轮次上限可配（缺省 40）
+                max_rounds=getattr(app.config, 'max_tool_rounds', None),
             ),
         )
     except BaseException as e:

@@ -158,6 +158,16 @@ class ToolError:
 
 
 @dataclass
+class Limit:
+    """轮次/工具次数到限（agent-loop R2）：到达上限仍以 completed 收尾，原因由本事件表达。"""
+
+    kind: Literal['model_calls', 'tool_calls']
+    limit: int
+    behavior: Literal['summarize', 'end']
+    type: ClassVar[str] = 'limit'
+
+
+@dataclass
 class Permission:
     """权限确认请求（契约占位：壳可直接渲染，闸门回调仍走 check）。"""
 
@@ -212,6 +222,7 @@ AgentEvent = (
     | Permission
     | Trimmed
     | Compact
+    | Limit
     | Usage
     | TurnEnd
 )

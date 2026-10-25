@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from pcode.core.toolargs import parse_tool_args, tool_args_error_text
 from pcode.kernel.plugin import ToolDef
 from pcode.kernel.registry import to_schemas
-from pcode.kernel.types import ChatClient, ChatMessage, ChatOptions
+from pcode.kernel.types import ChatClient, ChatMessage, ChatOptions, Limit
 
 if TYPE_CHECKING:
     from pcode.kernel.app import App
@@ -38,12 +38,18 @@ class TurnDeps:
     on_tool_result: Callable[[str, str, str, int], None] | None = None
     # WP3/R4：参数校验失败/未知工具事件；发生时工具不执行、tool 消息为固定话术
     on_tool_error: Callable[[str, str, str, str], None] | None = None
+    # WP0 契约补丁 2：中间件/限额事件（context_edit/compact/trimmed/limit 等）由此到达壳
+    on_event: Callable[[Any], None] | None = None
+    # WP5：轮内工具往返上限；缺省 MAX_TOOL_ROUNDS（40）；turn 层从 config.max_tool_rounds 传入
+    max_rounds: int | None = None
 
 
 def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
     schemas = to_schemas(deps.tools)
 
-    for _round in range(MAX_TOOL_ROUNDS):
+    # WP5：轮次上限可配（TurnDeps.max_rounds / config.max_tool_rounds），缺省仍 40
+    max_rounds = deps.max_rounds if deps.max_rounds is not None else MAX_TOOL_ROUNDS
+    for _round in range(max_rounds):
         opts = ChatOptions(tools=schemas, on_text=deps.on_text, on_usage=deps.on_usage)
         result = deps.provider.chat(messages, opts)
         message = result['message']
@@ -132,7 +138,10 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
             if deps.on_tool_result:
                 deps.on_tool_result(call['id'], tool.name, result, elapsed_ms)
 
-    # 轮次熔断：不带工具再要一次总结，防止无限打转
+    # 轮次熔断（WP5）：达到上界先发 limit 事件，再不带工具再要一次总结，防止无限打转。
+    # 到限不是失败：turn_end 仍为 completed，原因由 limit 事件表达（与 agent-loop R2 同构）。
+    if deps.on_event:
+        deps.on_event(Limit(kind='model_calls', limit=max_rounds, behavior='summarize'))
     message = deps.provider.chat(
         messages, ChatOptions(on_text=deps.on_text, on_usage=deps.on_usage)
     )['message']
