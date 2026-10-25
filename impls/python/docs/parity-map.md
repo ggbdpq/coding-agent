@@ -42,8 +42,8 @@
 | `core/eventsjsonl.ts` | `core/eventsjsonl.py` | event JSONL R10–R13 | 🔧 A7（新文件） |
 | `core/limits.ts` | — | 可选 toolCallLimitMiddleware（TS 侧也无默认调用方） | 🚫 暂不移植：无消费方（TS 默认不注册），需要时随 A4 的中间件形态补 |
 | `core/atrefs.ts` | `core/atrefs.py` | @引用 | ✅ |
-| `core/systemprompt.ts` | `core/systemprompt.py` | Skill 索引（A9） | ✅（含"目录不可读跳过不报错"契约与测试） |
-| `core/mcp.ts`、`core/mcp_catalog.ts` | — | MCP 桥接 | 🔧 A8（P1，有余量才做） |
+| `core/systemprompt.ts` | `core/systemprompt.py` | Skill 索引（A9） | ✅（基线已达：目录不可读 stderr 警告跳过不崩、.md 首行描述截 60 字、边界自检；差异仅两处次要形状——TS 额外跳过符号链接技能目录、索引行用绝对路径而 py 用 `目录名/文件名`） |
+| `core/mcp.ts`、`core/mcp_catalog.ts` | — | MCP 桥接 | 🚫 A8（P1）本轮未做：无一致性场景挂钩且工期让位 A1–A7，如实登记；需要时按 TS 形状补 `mcp__<server>__<tool>` 桥接与审批闸 |
 | `core/subagent.types.ts` | — | 子智能体类型（B 冻结） | 🚫 A10/ADR-005：实现范围仅 TS，Python 登记 ALLOW_DIFF |
 | `core/automation.ts`、`core/limconfig*` | — | 自动化任务/web 专属 | 🚫 Python 无 web 壳，不在 ADR-003 能力线内 |
 | `providers/openai.ts` | `providers/openai.py` | provider R：finishReason 归一化映射 | 🔧 A1 |
@@ -70,5 +70,18 @@
 
 | 缺口 | 影响 | 去向 |
 | --- | --- | --- |
-| `conformance/adapters/python.mjs` 未映射 `max_tool_rounds` → `PCODE_MAX_TOOL_ROUNDS`（TS 侧已映射 `TCODE_MAX_TOOL_ROUNDS`） | SC-009 python 行第 3 请求仍带 tools，无法实质 PASS | `docs/integration-requests/A.md` |
-| conformance 未采集 `--events-jsonl` 产物（A7 无场景级断言通道） | A7 行格式对齐只能靠单测逐字段锁定 TS 样例 | 单测锁定 + 日报说明 |
+| `conformance/adapters/python.mjs` 未映射 `max_tool_rounds` → `PCODE_MAX_TOOL_ROUNDS`（TS 侧已映射 `TCODE_MAX_TOOL_ROUNDS`） | SC-009 python 行唯一失败 check 即此：第 3 请求仍带 tools（实现入口 A2 已落地，`PCODE_MAX_TOOL_ROUNDS` 单测锁定） | `docs/integration-requests/A.md` A-REQ-1 |
+| conformance 未采集 `--events-jsonl` 产物（A7 无场景级断言通道） | A7 行格式对齐靠单测逐字段锁定 + exec 端到端抽查 | 单测锁定 + 日报说明 |
+
+## 五、A1–A7 落地结果（2026-10-25 收尾）
+
+| 任务 | 提交 | 一致性场景 python 行 |
+| --- | --- | --- |
+| A0 映射表 | 171b0b6 | — |
+| A1 工具参数校验 | ed1e4bf | SC-006 / SC-007 PASS |
+| A2 轮次上限可配 + limit 事件 | f51da26 | SC-009 待适配器映射（A-REQ-1） |
+| A3 逐条落盘 + 加载修复 | 66414f1 | SC-010 PASS |
+| A4 中间件管线 | ed8b564 | （SC-005/009 行为底座） |
+| A5 轮内治理 | 4037ff5 | SC-005 PASS |
+| A6 scoped 第四态 | b160806 | SC-008A / SC-008B PASS |
+| A7 --events-jsonl | d934da0 | （无场景通道，单测 + 端到端锁定） |
