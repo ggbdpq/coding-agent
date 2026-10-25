@@ -7,6 +7,7 @@ win32 优先用 Git Bash（模型常发 unix 命令），只认显式路径，�
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -19,6 +20,25 @@ MAX_OUTPUT = 64 * 1024
 DEFAULT_TIMEOUT_SEC = 120
 MAX_TIMEOUT_SEC = 600
 _CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+# 首词属于这些解释器/包装器 → 命令内容不可由首词代表，不给 scoped（WP4 表格 / 05-风险 R3）
+_UNSCOPED_FIRST_WORDS = frozenset(
+    {'bash', 'sh', 'zsh', 'fish', 'env', 'xargs', 'sudo', 'eval', 'exec', 'nohup', 'time'}
+)
+# 复合结构记号：; | ` > < 换行、&&、$(
+_COMPOUND_PATTERN = re.compile(r'[;|`><\n]|&&|\$\(')
+
+
+def grant_key(args: dict[str, Any]) -> str | None:
+    """scoped 授权键（WP4）：`bash:<首词>`；首词是解释器/包装器，或命令含复合结构
+    （; && || | $( 反引号 > < 换行）时返回 None = 不可 scoped，防"本会话允许 npm"被夹带。"""
+    command = str(args.get('command') or '')
+    first = command.strip().split()[0] if command.strip() else ''
+    if not first or first in _UNSCOPED_FIRST_WORDS:
+        return None
+    if _COMPOUND_PATTERN.search(command):
+        return None
+    return f'bash:{first}'
 
 
 def _to_int(value: Any, default: int) -> int:
@@ -165,5 +185,6 @@ plugin = define_plugin(
         needs_permission=True,
         preview=_preview,
         run=_run,
+        grant_key=grant_key,
     )
 )

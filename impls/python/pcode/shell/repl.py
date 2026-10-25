@@ -35,27 +35,39 @@ from pcode.kernel.ui import bold, cyan, dim, ellipsis, red, yellow
 
 
 class _ReplPermissionIO:
-    """权限 UI 适配：把"打印预览 + 问 y/n/a"接进统一闸门。"""
+    """权限 UI 适配：把"打印预览 + 问 y/s/n/a"接进统一闸门。
+
+    带 grant_key 的请求多一档 scoped（R2 四态）；不带（复合 bash 命令等）保持原三档文案。
+    """
 
     def ask(self, req: PermissionRequest) -> PermissionDecision:
         print(f"\n{yellow(f'── {req.tool} 请求执行 ──')}\n{dim(req.preview)}")
+        prompt = (
+            f'允许? [y=允许 / s={req.grant_label} / n=拒绝 / a=本会话全部允许] '
+            if req.grant_key and req.grant_label
+            else '允许? [y=允许 / n=拒绝 / a=本会话全部允许] '
+        )
         while True:
             try:
-                ans = input(bold('允许? [y=允许 / n=拒绝 / a=本会话全部允许] ')).strip().lower()
+                ans = input(bold(prompt)).strip().lower()
             except EOFError:
                 return 'deny'
             if ans == 'y':
                 return 'allow'
+            if ans == 's' and req.grant_key:
+                return 'scoped'
             if ans == 'a':
                 print(yellow('本会话后续操作不再逐次确认（可用 /yolo 切回）。'))
                 return 'always'
             if ans in ('n', ''):
                 return 'deny'
-            print(dim('请回答 y / n / a'))
+            print(dim('请回答 y / s / n / a' if req.grant_key else '请回答 y / n / a'))
 
 
 def start_repl(app: App) -> None:
-    gate = create_permission_gate(_ReplPermissionIO(), app.yolo)
+    # grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
+    grants: set[str] = set()
+    gate = create_permission_gate(_ReplPermissionIO(), app.yolo, grants)
 
     def _render(ev: AgentEvent) -> None:
         """壳只是事件消费者：一个 switch 把规范事件翻译成终端输出。"""

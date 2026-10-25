@@ -32,6 +32,9 @@ class ToolPlugin:
     # 白名单免确认（R4）：needs_permission 的工具可声明"此参数组合已被配置信任"
     # （如写路径落在 config.allow_write_dirs 内）。返回 True 则跳过逐次确认。
     skip_permission: Callable[[dict[str, Any], 'App'], bool] | None = None
+    # scoped 授权键（WP4）：声明后以其返回值为授权键（返回 None = 不可 scoped，如复合
+    # bash 命令）；未声明才兜底用工具名。两种情况不能合并成 `grant_key(args) or name`。
+    grant_key: Callable[[dict[str, Any]], str | None] | None = None
     kind: Literal['tool'] = 'tool'
 
 

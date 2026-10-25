@@ -102,12 +102,15 @@ class _PermissionMiddleware:
         tool = next((t for t in deps.tools if t.name == call.name), None)
         if tool is None:
             return next_fn()
-        # 白名单优先（skip_permission 声明受信）→ 闸门逐次确认
+        # 白名单优先（skip_permission 声明受信）→ 闸门逐次确认。
+        # 授权键（WP4）：工具声明 grant_key 就用它的返回值（复合 bash 命令返回 None = 不可 scoped）；
+        # 未声明才兜底用工具名。两种情况不能合并成 `grant_key(args) or name`，否则复合命令会被兜底成可 scoped。
+        grant_key = tool.grant_key(call.args) if tool.grant_key is not None else tool.name
         allowed = True
         if tool.needs_permission and deps.check:
             skipped = tool.skip_permission is not None and tool.skip_permission(call.args, deps.app)
             if not skipped:
-                allowed = deps.check(tool.name, tool.preview(call.args))
+                allowed = deps.check(tool.name, tool.preview(call.args), grant_key)
         if not allowed:
             return ToolOutcome(content=PERMISSION_DENY_TEXT, status='denied', ms=0)
         return next_fn()
