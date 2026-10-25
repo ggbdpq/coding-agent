@@ -12,6 +12,7 @@ from typing import Callable
 
 from pcode.core.agent_loop import TurnDeps, run_turn
 from pcode.core.compact import compact_context
+from pcode.core.repair import repair_dangling_tool_calls
 from pcode.core.trim import estimate_tokens, trim_context
 from pcode.kernel.app import App
 from pcode.kernel.types import (
@@ -56,11 +57,9 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
     emit(User(text=line))
 
     app.messages.append({'role': 'user', 'content': line})
+    # WP6 增量落盘：用户消息 push 后立即写，中断不丢本轮输入
+    app.store.append(app.messages[-1])
     mark = len(app.messages) - 1
-
-    def append_since() -> None:
-        for m in app.messages[mark:]:
-            app.store.append(m)
 
     try:
         run_turn(
@@ -95,6 +94,8 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
                 on_event=emit,
                 # WP5：轮次上限可配（缺省 40）
                 max_rounds=getattr(app.config, 'max_tool_rounds', None),
+                # WP6：轮内每 push 一条消息就落盘
+                on_message=app.store.append,
             ),
         )
     except BaseException as e:
@@ -102,25 +103,14 @@ def run_user_turn(app: App, line: str, hooks: TurnHooks) -> None:
         # 同步模型里 Ctrl+C（KeyboardInterrupt）也走这里：先修复并落盘，再上抛给壳处理。
         # 终态事件与 tcode/go/csharp 对齐：KeyboardInterrupt=aborted，其余=error；
         # 每轮恰发一个 turn_end，发完仍上抛（展示方式是壳的事）。
-        last = app.messages[-1] if app.messages else None
-        if last is not None and last.get('role') == 'assistant' and last.get('tool_calls'):
-            answered = {
-                m.get('tool_call_id') for m in app.messages if m.get('role') == 'tool'
-            }
-            for tc in last['tool_calls']:
-                if tc['id'] not in answered:
-                    app.messages.append(
-                        {
-                            'role': 'tool',
-                            'tool_call_id': tc['id'],
-                            'content': '（用户中止，未执行）',
-                        }
-                    )
-        append_since()
+        # 断尾修复复用加载会话的同一个纯函数（session-turn：全项目只有一份语义）；
+        # 增量落盘下此前消息都已写盘，这里只把新补的占位逐条 append。
+        for m in repair_dangling_tool_calls(app.messages, mark):
+            app.messages.append(m)
+            app.store.append(m)
         if isinstance(e, KeyboardInterrupt):
             emit(TurnEnd(reason='aborted'))
         else:
             emit(TurnEnd(reason='error', error=str(e)))
         raise
-    append_since()
     emit(TurnEnd(reason='completed'))

@@ -14,11 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pcode.core.repair import repair_dangling_tool_calls
 from pcode.kernel.app import SessionSummary
 from pcode.kernel.types import ChatMessage
 
 _LABEL_FALLBACK = '(无用户消息)'
-
 
 class SessionStore:
     def __init__(self, dir_path: str) -> None:
@@ -80,7 +80,11 @@ class SessionStore:
         return entries
 
     def load(self, file: str) -> list[ChatMessage]:
-        """读指定会话文件的全部消息行；越出会话目录的路径一律拒绝。"""
+        """读指定会话文件的全部消息行；越出会话目录的路径一律拒绝。
+
+        WP6/R7：历史文件可能以悬空 tool_calls 断尾（进程被杀），加载即补占位，
+        与轮内中断共用同一个修复函数；占位只在内存，下一次自然 append 时随消息流落盘。
+        """
         resolved = str(Path(file).resolve())
         if not self._is_inside_dir(resolved):
             return []
@@ -103,6 +107,8 @@ class SessionStore:
                 and isinstance(obj.get('message'), dict)
             ):
                 messages.append(obj['message'])
+        for m in repair_dangling_tool_calls(messages):
+            messages.append(m)
         return messages
 
     def _read_label(self, file: str) -> str:

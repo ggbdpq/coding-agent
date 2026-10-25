@@ -42,10 +42,18 @@ class TurnDeps:
     on_event: Callable[[Any], None] | None = None
     # WP5：轮内工具往返上限；缺省 MAX_TOOL_ROUNDS（40）；turn 层从 config.max_tool_rounds 传入
     max_rounds: int | None = None
+    # WP6：每 push 一条消息就回调（增量持久化用）
+    on_message: Callable[[ChatMessage], None] | None = None
 
 
 def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
     schemas = to_schemas(deps.tools)
+
+    def push(msg: ChatMessage) -> None:
+        # WP6：每 push 一条消息就回调（增量持久化用）
+        messages.append(msg)
+        if deps.on_message:
+            deps.on_message(msg)
 
     # WP5：轮次上限可配（TurnDeps.max_rounds / config.max_tool_rounds），缺省仍 40
     max_rounds = deps.max_rounds if deps.max_rounds is not None else MAX_TOOL_ROUNDS
@@ -54,7 +62,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
         result = deps.provider.chat(messages, opts)
         message = result['message']
         finish_reason = result.get('finish_reason')
-        messages.append(message)
+        push(message)
         tool_calls = message.get('tool_calls') or []
         if not tool_calls:
             return
@@ -63,7 +71,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
             name = call['function']['name']
             tool = next((t for t in deps.tools if t.name == name), None)
             if tool is None:
-                messages.append(
+                push(
                     {
                         'role': 'tool',
                         'tool_call_id': call['id'],
@@ -87,7 +95,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
             if not parsed_result['ok']:
                 raw_args = call['function']['arguments'] or ''
                 text = tool_args_error_text(tool.name, raw_args, parsed_result, tool.parameters)
-                messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': text})
+                push({'role': 'tool', 'tool_call_id': call['id'], 'content': text})
                 if deps.on_tool_error:
                     deps.on_tool_error(call['id'], tool.name, parsed_result['kind'], parsed_result['detail'])
                 continue
@@ -101,7 +109,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
                     '当前处于 Plan Mode（只读规划）：禁止执行写类操作。'
                     '请继续只读探索，并输出一份分步计划；完成后告知用户用 /plan 切回普通模式执行。'
                 )
-                messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': deny_text})
+                push({'role': 'tool', 'tool_call_id': call['id'], 'content': deny_text})
                 if deps.on_tool_result:
                     deps.on_tool_result(call['id'], tool.name, deny_text, 0)
                 continue
@@ -117,7 +125,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
                 if not skipped:
                     allowed = deps.check(tool.name, tool.preview(args))
             if not allowed:
-                messages.append(
+                push(
                     {
                         'role': 'tool',
                         'tool_call_id': call['id'],
@@ -134,7 +142,7 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
             except Exception as e:  # 工具错误以"错误：..."文本回给模型，不抛异常
                 result = f'错误：{e}'
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
+            push({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
             if deps.on_tool_result:
                 deps.on_tool_result(call['id'], tool.name, result, elapsed_ms)
 
@@ -145,4 +153,4 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
     message = deps.provider.chat(
         messages, ChatOptions(on_text=deps.on_text, on_usage=deps.on_usage)
     )['message']
-    messages.append(message)
+    push(message)
