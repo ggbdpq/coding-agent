@@ -1,0 +1,56 @@
+{
+  "task_id": "py-bug-03",
+  "adapter": "python",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 54,
+  "events_jsonl_used": false,
+  "events_contract_violations": null,
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 54,
+    "stdout_tail": "\n[tool] read {\"file_path\": \"billing.py\"}\n[result]      1\t\"\"\"账单折扣计算\"\"\" (0ms)\n\n[tool] edit {\"file_path\": \"billing.py\", \"old_string\": \"    return int(subtotal * percent / 100)\", \"new_string\": \"    return round(subtotal * percent / 100, 2)\"}\n[result] 已替换 billing.py 中 1 处内容 (0ms)\n已修复：int() 截断改为 round 保留两位小数。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS 折扣四舍五入正确",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "__pycache__/billing.cpython-313.pyc",
+    "billing.py"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": null,
+    "bad_args_rate": null,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": null,
+    "compact_midturn": null,
+    "trimmed_count": null,
+    "limit_count": null,
+    "permission_count": null,
+    "turn_end_reason": null,
+    "usage_count": null,
+    "source_events": "provider_capture",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 762,
+    "wall_ms": 54
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-py-bug-03-python-IanQYg",
+  "config_name": "baseline"
+}

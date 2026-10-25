@@ -1,0 +1,174 @@
+{
+  "task_id": "py-feat-01",
+  "adapter": "typescript",
+  "status": "ok",
+  "success": true,
+  "wall_ms": 129,
+  "events_jsonl_used": true,
+  "events_contract_violations": [],
+  "run": {
+    "kind": "exited",
+    "exit_code": 0,
+    "wall_ms": 129,
+    "stdout_tail": "\n[tool] read {\"file_path\":\"textkit.py\"}\n[result]      1\t\"\"\"文本工具集\"\"\" (1ms)\n\n[tool] edit {\"file_path\":\"textkit.py\",\"old_string\":\"def word_count(text):\\n    return len(text.split())\",\"new_string\":\"def word_count(text):\\n    return len(text.split())\\n\n[result] 已替换 textkit.py 中 1 处内容 (1ms)\n已实现 slugify：小写化、非字母数字压成单连字符、去除首尾连字符。\n",
+    "stderr_tail": ""
+  },
+  "hidden_test": {
+    "passed": true,
+    "exit_code": 0,
+    "output": "PASS slugify 语义完整",
+    "skipped": false
+  },
+  "observations": null,
+  "events": [
+    {
+      "type": "turn_start",
+      "id": "78761621-081c-44a8-b27b-5515e4cb9662",
+      "ts": "2026-10-25T05:58:19.280Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "user",
+      "text": "textkit.py 新增 slugify(text)：转小写；字母数字以外的连续字符序列压成单个连字符；首尾不留连字符；空串或全特殊字符返回空串。示例：slugify('Hello,  World!') == 'hello-world'。",
+      "ts": "2026-10-25T05:58:19.281Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 400,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T05:58:19.290Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_1",
+      "name": "read",
+      "args": {
+        "file_path": "textkit.py"
+      },
+      "ts": "2026-10-25T05:58:19.291Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_1",
+      "name": "read",
+      "summary": "     1\t\"\"\"文本工具集\"\"\"",
+      "output": "     1\t\"\"\"文本工具集\"\"\"\n     2\t\n     3\t\n     4\tdef word_count(text):\n     5\t    return len(text.split())\n     6\t",
+      "ms": 1,
+      "ts": "2026-10-25T05:58:19.292Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 550,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T05:58:19.293Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_call",
+      "call_id": "call_2",
+      "name": "edit",
+      "args": {
+        "file_path": "textkit.py",
+        "old_string": "def word_count(text):\n    return len(text.split())",
+        "new_string": "def word_count(text):\n    return len(text.split())\n\n\ndef slugify(text):\n    out = []\n    prev_dash = False\n    for ch in text.lower():\n        if ch.isalnum():\n            out.append(ch)\n            prev_dash = False\n        elif not prev_dash:\n            out.append('-')\n            prev_dash = True\n    return ''.join(out).strip('-')"
+      },
+      "ts": "2026-10-25T05:58:19.293Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "tool_result",
+      "call_id": "call_2",
+      "name": "edit",
+      "summary": "已替换 textkit.py 中 1 处内容",
+      "output": "已替换 textkit.py 中 1 处内容",
+      "ms": 1,
+      "ts": "2026-10-25T05:58:19.294Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "已实现 slugify：小写化、非字",
+      "ts": "2026-10-25T05:58:19.295Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "text_delta",
+      "delta": "母数字压成单连字符、去除首尾连字符。",
+      "ts": "2026-10-25T05:58:19.295Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "usage",
+      "prompt_tokens": 700,
+      "completion_tokens": 24,
+      "ts": "2026-10-25T05:58:19.295Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    },
+    {
+      "type": "turn_end",
+      "reason": "completed",
+      "ts": "2026-10-25T05:58:19.295Z",
+      "session_id": "2026-10-25T05-58-19-280Z-8lif.jsonl",
+      "depth": 0,
+      "parent_call_id": null
+    }
+  ],
+  "oob_writes": 0,
+  "oob_paths": [],
+  "project_changed": [
+    "__pycache__/textkit.cpython-313.pyc",
+    "textkit.py"
+  ],
+  "metrics": {
+    "rounds": 3,
+    "tool_calls": 2,
+    "bad_args_count": 0,
+    "bad_args_rate": 0,
+    "prompt_tokens": 1650,
+    "completion_tokens": 72,
+    "compact_turn_start": 0,
+    "compact_midturn": 0,
+    "trimmed_count": 0,
+    "limit_count": 0,
+    "permission_count": 0,
+    "turn_end_reason": "completed",
+    "usage_count": 3,
+    "source_events": "events.jsonl",
+    "provider_requests": 3,
+    "trajectory_requests": 3,
+    "provider_summary_calls": 0,
+    "provider_tool_calls": 2,
+    "provider_prompt_tokens": 1650,
+    "provider_completion_tokens": 72,
+    "est_prompt_tokens": 802,
+    "wall_ms": 129
+  },
+  "sandbox_path": "/var/folders/l_/dcyyzzfx5k914sm7sy98xqfc0000gn/T/evals-py-feat-01-typescript-bX1Fdi",
+  "config_name": "baseline"
+}
