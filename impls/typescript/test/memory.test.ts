@@ -49,7 +49,8 @@ test('/memory 查看为空提示，追加后文件真实写入并可见', async 
     assert.match(logs.join('\n'), /长期记忆为空|为空/);
     await memory.run(app, ['用户偏好简短回答']);
     assert.equal(existsSync(memoryFile), true, '追加必须真实写文件');
-    assert.match(readFileSync(memoryFile, 'utf8'), /用户偏好简短回答/);
+    // B10：手动追加带 [m1] 序号与 manual 来源标记
+    assert.match(readFileSync(memoryFile, 'utf8'), /^- \[m1\] 用户偏好简短回答 \[manual\|/m);
     logs.length = 0;
     await memory.run(app, []);
     assert.match(logs.join('\n'), /用户偏好简短回答/, '查看显示已追加内容');
@@ -72,7 +73,7 @@ test('memory_append 工具：追加真实写入、空与超长拒绝、不覆盖
   const tool = registry.tools().find((plugin) => plugin.name === 'memory_append');
   assert.ok(tool, 'memory_append 工具必须注册');
   assert.equal(await tool.run({ content: '用户偏好 pnpm' }), '已记录到长期记忆（下轮对话注入）：用户偏好 pnpm');
-  assert.match(readFileSync(memoryFile, 'utf8'), /- 既有记忆[\s\S]*- 用户偏好 pnpm/, '追加不能覆盖既有内容');
+  assert.match(readFileSync(memoryFile, 'utf8'), /- 既有记忆[\s\S]*\[m1\] 用户偏好 pnpm \[tool\|/, '追加不能覆盖既有内容（B10 新格式带序号与来源标记）');
   assert.equal(tool.needsPermission, true, '写入用户全局文件须走审批');
   assert.match(await tool.run({ content: '   ' }), /不能为空/);
   assert.match(await tool.run({ content: 'x'.repeat(501) }), /500/);

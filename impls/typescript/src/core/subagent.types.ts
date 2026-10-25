@@ -39,4 +39,7 @@ export interface SubagentResult {
   files_touched: string[];
   /** 子 Agent 全部模型调用的 provider usage 汇总 */
   usage: { prompt_tokens: number; completion_tokens: number };
+  /** 收窄后的有效工具集（§6 R5 实现期细化，B-REQ-1）：经 tool_result 事件
+   * output 对审计可见——落实 §1 反例"事件里记录有效集"。可选：只增不改契约字段。 */
+  effective_tools?: string[];
 }
