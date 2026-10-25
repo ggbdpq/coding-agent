@@ -169,6 +169,12 @@ export class AnthropicProvider implements ChatClient {
     const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
     let streamErrorMsg: string | null = null;
     let stop: string | null = null;
+    // usage 跨事件累积（对抗审查 E·Q5 回归锁）：真实流里 message_start（input+output）
+    // 与 message_delta（output）都带 usage，逐事件触发会把 prompt 双计、usage 事件数
+    // 不再等于模型调用数——各字段取最后一次出现的值，流结束后合并发一次
+    let usagePrompt = 0;
+    let usageCompletion = 0;
+    let sawUsage = false;
 
     try {
       for await (const data of sseData(res.body)) {
@@ -200,13 +206,12 @@ export class AnthropicProvider implements ChatClient {
             if (b) b.json += d.partial_json;
           }
         }
-        // message_start/message_delta 携带 token 用量（R5：usage 进事件）
+        // message_start/message_delta 携带 token 用量（R5：usage 进事件；合并语义见上方注释）
         const usage = ev.type === 'message_start' ? ev.message?.usage : ev.usage;
-        if (usage && (usage.input_tokens || usage.output_tokens)) {
-          opts.onUsage?.({
-            prompt_tokens: usage.input_tokens ?? 0,
-            completion_tokens: usage.output_tokens ?? 0,
-          });
+        if (usage && (usage.input_tokens !== undefined || usage.output_tokens !== undefined)) {
+          if (usage.input_tokens !== undefined) usagePrompt = usage.input_tokens;
+          if (usage.output_tokens !== undefined) usageCompletion = usage.output_tokens;
+          sawUsage = true;
         }
         // message_delta 携带收尾 stop_reason（WP3：流中多次出现取最后一个非空值）
         if (ev.type === 'message_delta' && ev.delta?.stop_reason) stop = ev.delta.stop_reason;
@@ -217,6 +222,9 @@ export class AnthropicProvider implements ChatClient {
       throw new Error(`流中断：${(e as Error).message}`);
     }
     if (streamErrorMsg) throw new Error(streamErrorMsg);
+    if (sawUsage) {
+      opts.onUsage?.({ prompt_tokens: usagePrompt, completion_tokens: usageCompletion });
+    }
 
     const tool_calls: ToolCall[] = [...toolBlocks.entries()]
       .sort(([a], [b]) => a - b)

@@ -156,6 +156,9 @@ class AnthropicProvider:
         text = ''
         tool_blocks: dict[int, dict[str, str]] = {}
         stop = ''
+        usage_prompt = 0
+        usage_completion = 0
+        saw_usage = False
         try:
             for data in sse_data(resp):
                 try:
@@ -186,22 +189,27 @@ class AnthropicProvider:
                         slot = tool_blocks.get(int(ev.get('index', 0)))
                         if slot is not None:
                             slot['json'] += delta['partial_json']
-                # message_start/message_delta 携带 token 用量（R5：usage 进事件）
+                # message_start/message_delta 携带 token 用量（R5：usage 进事件）。
+                # usage 跨事件累积（对抗审查 E·Q5 回归锁）：真实流里 message_start
+                # （input+output）与 message_delta（output）都带 usage，逐事件触发会把
+                # prompt 双计——各字段取最后一次出现的值，流结束后合并发一次
                 usage = (
                     (ev.get('message') or {}).get('usage')
                     if ev.get('type') == 'message_start'
                     else ev.get('usage')
                 )
-                if usage and (usage.get('input_tokens') or usage.get('output_tokens')):
-                    if opts.on_usage:
-                        opts.on_usage(
-                            int(usage.get('input_tokens') or 0),
-                            int(usage.get('output_tokens') or 0),
-                        )
+                if usage and (usage.get('input_tokens') is not None or usage.get('output_tokens') is not None):
+                    if usage.get('input_tokens') is not None:
+                        usage_prompt = int(usage['input_tokens'])
+                    if usage.get('output_tokens') is not None:
+                        usage_completion = int(usage['output_tokens'])
+                    saw_usage = True
                 # message_delta / message_stop / ping：块拼完即返回，无需特殊处理
         except (OSError, http.client.HTTPException) as e:
             # 正文已开始接收：中断不重试，避免内容重复
             raise RuntimeError(f'流中断：{e}') from e
+        if saw_usage and opts.on_usage:
+            opts.on_usage(usage_prompt, usage_completion)
 
         tool_calls: list[ToolCall] = []
         for index, slot in sorted(tool_blocks.items()):
