@@ -715,3 +715,56 @@ for (const adapter of [ts, py]) for (const name of ['edit', 'apply_patch']) {
     }
   });
 }
+
+
+const replaceOp = (name, all) => {
+  const item = { file_path: 'a.txt', old_string: 'A', new_string: 'B', replace_all: all };
+  return { name, arguments: name === 'edit' ? item : { edits: [item] } };
+};
+for (const name of ['edit', 'apply_patch']) {
+  for (const adapter of [ts, py]) test('B06 ' + adapter.name + ' ' + name + ' 批准前看见全部替换', async t => {
+    const h = await fixture(t, adapter, [{ tool_call: replaceOp(name, true) }, finish], { content: 'A A' });
+    const r = await runScripted({ ...h.launch, steps: [{ write: 'replace' }, { wait: '允许?', answer: 'y' }, ...exit] });
+    assert.equal(r.exitCode, 0);
+    const preview = r.stdout.split('请求执行').at(-1).split('允许?')[0];
+    t.diagnostic(preview);
+    assert.equal(readFileSync(h.file, 'utf8'), 'B B');
+    assert.match(preview, /a\.txt.*全部替换/);
+  });
+  test('B06 Web ' + name + ' 只给全部替换显示警示，拒绝不写入', async t => {
+    const h = await web(t, [false, true].map(all => ({ tool_call: replaceOp(name, all) })).concat(finish), false);
+    const page = await h.page();
+    await h.api('send', { text: 'replace' });
+    const texts = [];
+    let previous;
+    while (texts.length < 2) {
+      const s = await h.state(s => s.pending.length && s.pending[0].id !== previous);
+      previous = s.pending[0].id;
+      const current = page.locator('[data-permission-id="' + previous + '"]');
+      texts.push(await current.innerText());
+      await current.getByRole('button', { name: '拒绝', exact: true }).click();
+    }
+    await page.getByText(finish.text, { exact: true }).waitFor();
+    t.diagnostic(JSON.stringify(texts));
+    assert.equal(readFileSync(h.file, 'utf8'), 'original\n');
+    assert.doesNotMatch(texts[0], /全部替换/);
+    assert.match(texts[1], /a\.txt.*全部替换/);
+  });
+}
+
+
+for (const adapter of [ts, py]) test('B06 ' + adapter.name + ' 混合补丁按实际非重叠替换计数', async t => {
+  const edits = [{ file_path: 'b.txt', old_string: 'x', new_string: 'y' },
+    { file_path: 'a.txt', old_string: 'aa', new_string: 'b', replace_all: true }];
+  const h = await fixture(t, adapter, [{ tool_call: { name: 'apply_patch', arguments: { edits } } }, finish],
+    { content: 'aaaaa' });
+  const b = join(h.launch.cwd, 'b.txt');
+  writeFileSync(b, 'x');
+  const r = await runScripted({ ...h.launch, steps: [{ write: 'review' }, { wait: '允许?', answer: 'y' }, ...exit] });
+  assert.equal(r.exitCode, 0);
+  const preview = r.stdout.split('请求执行').at(-1).split('允许?')[0];
+  assert.match(preview, /a\.txt.*全部替换/);
+  assert.doesNotMatch(preview, /b\.txt.*全部替换/);
+  assert.deepEqual([readFileSync(h.file, 'utf8'), readFileSync(b, 'utf8')], ['bba', 'y']);
+  assert.match(h.sink.bodies()[1].messages.at(-1).content, /3 处编辑，涉及 2 个文件/);
+});

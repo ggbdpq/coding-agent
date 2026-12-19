@@ -53,10 +53,9 @@ export default definePlugin({
   needsPermission: true,
   preview: (a) => {
     const edits = Array.isArray(a.edits) ? (a.edits as PatchEdit[]) : [];
-    const files = [...new Set(edits.map((e) => String(e.file_path)))];
-    return `批量补丁：${edits.length} 处编辑，涉及 ${files.length} 个文件\n${files
-      .map((f) => `  · ${f}`)
-      .join('\n')}`;
+    const files = edits.map(e => String(e?.file_path ?? ''));
+    const rows = files.map((file, i) => `  · ${file}${edits[i]?.replace_all === true ? '（全部替换）' : ''}`);
+    return `批量补丁：${edits.length} 项编辑，涉及 ${new Set(files).size} 个文件\n${rows.join('\n')}`;
   },
   async run(args) {
     const raw = Array.isArray(args.edits) ? (args.edits as unknown[]) : [];
@@ -65,6 +64,7 @@ export default definePlugin({
     // 第一阶段：全量预验（读文件 + 唯一性检查），不改任何磁盘内容
     const cache = new Map<string, string>();
     const prepared: PreparedEdit[] = [];
+    let replacements = 0;
     const errors: string[] = [];
     for (let i = 0; i < raw.length; i++) {
       const e = raw[i] as Partial<PatchEdit>;
@@ -90,13 +90,14 @@ export default definePlugin({
         }
         cache.set(abs, original);
       }
-      const count = countMatches(original, oldString);
+      const count = e.replace_all === true ? original.split(oldString).length - 1 : countMatches(original, oldString);
       if (count === 0) {
         errors.push(`#${i}：${file} 中未找到 old_string`);
       } else if (count > 1 && !e.replace_all) {
         errors.push(`#${i}：${file} 中 old_string 出现 ${count} 次（需 replace_all 或更多上下文）`);
         continue;
       }
+      replacements += count;
       const next =
         e.replace_all && count > 1
           ? original.split(oldString).join(newString)
@@ -112,6 +113,6 @@ export default definePlugin({
       await writeFile(p.abs, p.next, 'utf8');
       recordWrite(p.abs, preSnapshot(true, cache.get(p.abs) ?? null), p.next);
     }
-    return `已应用补丁：${prepared.length} 处编辑，涉及 ${new Set(prepared.map((p) => p.display)).size} 个文件`;
+    return `已应用补丁：${replacements} 处编辑，涉及 ${new Set(prepared.map((p) => p.display)).size} 个文件`;
   },
 });

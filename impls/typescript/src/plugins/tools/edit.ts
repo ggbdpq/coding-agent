@@ -70,7 +70,7 @@ export default definePlugin({
   preview: (a) => {
     const { outside } = resolvePath(String(a.file_path ?? ''));
     const flag = outside ? '\n⚠ 注意：该路径在当前工作目录之外！' : '';
-    return `编辑 ${String(a.file_path)}${flag}\n${previewDiff(
+    return `编辑 ${String(a.file_path)}${a.replace_all === true ? '（全部替换）' : ''}${flag}\n${previewDiff(
       String(a.old_string ?? ''),
       String(a.new_string ?? '')
     )}`;

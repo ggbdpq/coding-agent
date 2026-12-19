@@ -55,7 +55,8 @@ def apply_edit(content: str, old_string: str, new_string: str, replace_all: bool
 def _preview(args: dict[str, Any]) -> str:
     outside = resolve_path(str(args.get('file_path') or '')).outside
     flag = '\n⚠ 注意：该路径在当前工作目录之外！' if outside else ''
-    return f"编辑 {args.get('file_path')}{flag}\n" + preview_diff(
+    scope = '（全部替换）' if args.get('replace_all') is True else ''
+    return f"编辑 {args.get('file_path')}{scope}{flag}\n" + preview_diff(
         str(args.get('old_string') or ''), str(args.get('new_string') or '')
     )
 

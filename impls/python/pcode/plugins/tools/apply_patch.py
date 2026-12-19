@@ -28,10 +28,15 @@ def _preview(args: dict[str, Any]) -> str:
     edits = args.get('edits')
     if not isinstance(edits, list):
         edits = []
-    # 去重保持首次出现顺序
-    files = list(dict.fromkeys(str(e.get('file_path')) for e in edits if isinstance(e, dict)))
-    rows = '\n'.join(f'  · {f}' for f in files)
-    return f'批量补丁：{len(edits)} 处编辑，涉及 {len(files)} 个文件\n{rows}'
+    files = set()
+    rows = []
+    for edit in edits:
+        if isinstance(edit, dict):
+            file = str(edit.get('file_path'))
+            files.add(file)
+            scope = '（全部替换）' if edit.get('replace_all') is True else ''
+            rows.append(f'  · {file}{scope}')
+    return f'批量补丁：{len(edits)} 项编辑，涉及 {len(files)} 个文件\n' + '\n'.join(rows)
 
 
 def _run(args: dict[str, Any]) -> str:
@@ -44,6 +49,7 @@ def _run(args: dict[str, Any]) -> str:
     # 第一阶段：全量预验（读文件 + 唯一性检查），不改任何磁盘内容
     cache: dict[str, str] = {}
     prepared: list[PreparedEdit] = []
+    replacements = 0
     errors: list[str] = []
     for i, item in enumerate(raw):
         e = item if isinstance(item, dict) else {}
@@ -68,7 +74,7 @@ def _run(args: dict[str, Any]) -> str:
                 errors.append(f'#{i}：无法读取 {file}')
                 continue
             cache[abs_path] = original
-        count = count_matches(original, old_string)
+        count = original.count(old_string) if replace_all else count_matches(original, old_string)
         if count == 0:
             errors.append(f'#{i}：{file} 中未找到 old_string')
             continue
@@ -80,6 +86,7 @@ def _run(args: dict[str, Any]) -> str:
             if replace_all and count > 1
             else original.replace(old_string, new_string, 1)
         )
+        replacements += count
         prepared.append(
             PreparedEdit(
                 abs=abs_path, display=file, next=next_content
@@ -92,7 +99,7 @@ def _run(args: dict[str, Any]) -> str:
     for p in prepared:
         with open(p.abs, 'w', encoding='utf-8', newline='') as f:
             f.write(p.next)
-    return f'已应用补丁：{len(prepared)} 处编辑，涉及 {len({p.display for p in prepared})} 个文件'
+    return f'已应用补丁：{replacements} 处编辑，涉及 {len({p.display for p in prepared})} 个文件'
 
 
 plugin = define_plugin(
