@@ -92,9 +92,18 @@ try {
     try { process.chdir(config.workspace); config.workspace = process.cwd(); }
     catch { config.configError = '上次选择的项目目录不可用，请在设置中重新选择'; config.workspace = ''; }
   }
+  const skipApproval = yolo || config.approval === 'never';
+  const taskText = rest.join(' ').trim();
+  // 创建 App 会立即开新会话，入口校验失败时不能抢占 --continue。
+  if (shellName === 'exec') {
+    if (!skipApproval) {
+      throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 tcode 进入交互模式，逐次确认操作。');
+    }
+    if (!taskText) throw new Error('exec 需要任务描述：tcode exec "任务"');
+  }
   const registry = new Registry().registerAll(builtinPlugins);
   const app = createApp(config, registry, {
-    yolo: yolo || (config.approval === 'never'),
+    yolo: skipApproval,
     freshMessages: () => [{ role: 'system', content: buildSystemPrompt(process.cwd(), undefined, config.tcodeDir) }],
     store: new SessionStore(path.join(config.tcodeDir, 'sessions')),
   });
@@ -134,11 +143,7 @@ try {
   }
 
   if (shellName === 'exec') {
-    if (!app.yolo.value) {
-      throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 tcode 进入交互模式，逐次确认操作。');
-    }
-    const task = expandAtRefs(rest.join(' ').trim(), cappedRead);
-    if (!task) throw new Error('exec 需要任务描述：tcode exec "任务"');
+    const task = expandAtRefs(taskText, cappedRead);
     // 事件 JSONL 导出（specs/event.md R10–R13）：只在 exec 壳订阅侧追加写，不改生产者
     const eventsSink = eventsJsonlPath
       ? createEventsJsonlSink(path.resolve(eventsJsonlPath), {

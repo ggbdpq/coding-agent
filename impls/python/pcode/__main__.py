@@ -73,18 +73,9 @@ def _resume_latest_session(app: App) -> None:
     print(f'已恢复最近会话（{count} 条消息）。')
 
 
-def _run_exec(app: App, task_args: list[str], events_jsonl_path: str | None = None) -> int:
+def _run_exec(app: App, task_text: str, events_jsonl_path: str | None = None) -> int:
     """无交互模式：单任务跑完一轮即退出。返回进程退出码（0=完成 / 1=出错）。"""
-    if not app.yolo.value:
-        print(
-            'exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 pcode 进入交互模式，逐次确认操作。',
-            file=sys.stderr,
-        )
-        return 1
-    task = expand_at_refs(' '.join(task_args).strip(), capped_read)
-    if not task:
-        print('exec 需要任务描述：pcode exec "任务"', file=sys.stderr)
-        return 1
+    task = expand_at_refs(task_text, capped_read)
 
     # 事件 JSONL 导出（specs/event.md R10–R13）：只在 exec 壳订阅侧追加写，不改生产者
     events_sink = None
@@ -154,12 +145,20 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         config = load_config()
+        yolo = args.yolo or config.approval == 'never'
+        task_text = ' '.join(task_args).strip()
+        # 先校验再创建会话，避免失败的启动抢占 --continue。
+        if shell_name == 'exec':
+            if not yolo:
+                sys.exit('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 pcode 进入交互模式，逐次确认操作。')
+            if not task_text:
+                sys.exit('exec 需要任务描述：pcode exec "任务"')
         registry = Registry().register_all(builtin_plugins)
         app = create_app(
             config,
             registry,
             # 审批策略 never 与 --yolo 等价（R4）
-            yolo=args.yolo or config.approval == 'never',
+            yolo=yolo,
             fresh_messages=lambda: [
                 {'role': 'system', 'content': build_system_prompt(os.getcwd())}
             ],
@@ -170,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
             _resume_latest_session(app)
 
         if shell_name == 'exec':
-            sys.exit(_run_exec(app, task_args, events_jsonl_path=args.events_jsonl))
+            sys.exit(_run_exec(app, task_text, events_jsonl_path=args.events_jsonl))
 
         if extra:
             print(f'提示：忽略多余参数：{" ".join(extra)}')

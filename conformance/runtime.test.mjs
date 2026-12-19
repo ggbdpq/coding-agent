@@ -650,3 +650,28 @@ for (const adapter of [ts, py]) {
     }
   });
 }
+
+
+for (const adapter of [ts, py]) {
+  test('B03 ' + adapter.name + ' 被拒绝启动的 exec 不抢占最近会话', async t => {
+    const h = await fixture(t, adapter, [{ text: 'ok' }, finish],
+      { entry: 'exec', approval: 'yolo', task: 'pin version 4' });
+    const { launch } = h;
+    const dir = join(h.home, '.' + adapter.name, 'sessions');
+    const invoke = (task, approved, resume = false) => runCapture({ ...launch,
+      args: [...launch.args.slice(0, -1).filter(a => approved || a !== '--yolo'), task, ...(resume ? ['--continue'] : [])] });
+    assert.equal((await runCapture(launch)).exitCode, 0);
+    const files = readdirSync(dir);
+    assert.equal(files.length, 1);
+    const saved = readFileSync(join(dir, files[0]));
+    for (const invalid of [['review', false], ['  ', true]]) {
+      assert.equal((await invoke(...invalid)).exitCode, 1);
+      assert.equal(h.sink.count(), 1);
+      assert.deepEqual(readdirSync(dir), files);
+    }
+    assert.equal((await invoke('continue work', true, true)).exitCode, 0);
+    assert.deepEqual(h.sink.bodies()[1].messages.filter(m => m.role === 'user').map(m => m.content),
+      ['pin version 4', 'continue work']);
+    assert.deepEqual(readFileSync(join(dir, files[0])), saved);
+  });
+}
