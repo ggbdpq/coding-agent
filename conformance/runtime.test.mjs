@@ -785,3 +785,19 @@ for (const adapter of [ts, py]) test('B07 ' + adapter.name + ' 补丁不把数�
     if (!valid) assert.match(h.sink.bodies()[1].messages.at(-1).content, /预验未通过.*file_path/s);
   }
 });
+
+
+for (const adapter of [ts, py]) test('B08 ' + adapter.name + ' 翻页越界不能重放末行', async t => {
+  const offsets = [2, 3, 999, 1.5];
+  const calls = offsets.map((offset, i) => fragment(i, JSON.stringify({ file_path: 'a.txt', offset, limit: 1 })));
+  const h = await fixture(t, adapter, [{ deltas: [{ tool_calls: calls }] }, finish],
+    { entry: 'exec', approval: 'yolo', content: 'done\nFAILED' });
+  assert.equal((await runCapture(h.launch)).exitCode, 0);
+  const results = h.sink.bodies()[1].messages.filter(m => m.role === 'tool').map(m => m.content);
+  assert.equal(results[0].trim(), '2\tFAILED');
+  for (const page of results.slice(1, 3)) {
+    assert.match(page, /文件结尾.*2 行/);
+    assert.doesNotMatch(page, /FAILED/);
+  }
+  assert.match(results[3], /错误.*正整数/);
+});

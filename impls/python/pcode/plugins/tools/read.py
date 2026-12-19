@@ -14,13 +14,6 @@ MAX_BYTES = 1024 * 1024
 DEFAULT_LIMIT = 2000
 
 
-def _to_int(value: Any, default: int) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _preview(args: dict[str, Any]) -> str:
     return f"read {args.get('file_path')}"
 
@@ -43,9 +36,15 @@ def _run(args: dict[str, Any]) -> str:
     except OSError as e:
         return f'错误：无法读取 {file}：{e}'
     lines = text.split('\n')
+    if lines[-1] == '':
+        lines.pop()
     total = len(lines)
-    start = max(0, min(_to_int(args.get('offset'), 1) - 1, total - 1))
-    limit = max(1, _to_int(args.get('limit'), DEFAULT_LIMIT))
+    offset, limit = args.get('offset', 1), args.get('limit', DEFAULT_LIMIT)
+    if not all(type(v) in (int, float) and v >= 1 and v.is_integer() for v in (offset, limit)):
+        return '错误：offset 和 limit 必须是正整数'
+    if offset > total:
+        return f'已到文件结尾（共 {total} 行）'
+    start, limit = int(offset) - 1, int(limit)
     window = lines[start : start + limit]
     body = '\n'.join(f'{start + i + 1}'.rjust(6) + f'\t{line}' for i, line in enumerate(window))
     note = ''

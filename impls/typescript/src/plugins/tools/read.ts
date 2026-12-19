@@ -35,9 +35,15 @@ export default definePlugin({
     }
     const text = await readFile(abs, 'utf8');
     const lines = text.split('\n');
+    if (lines.at(-1) === '') lines.pop();
     const total = lines.length;
-    const start = Math.max(0, Math.min(Number(args.offset ?? 1) - 1, total - 1));
-    const limit = Math.max(1, Number(args.limit ?? DEFAULT_LIMIT));
+    const { offset = 1, limit = DEFAULT_LIMIT } = args;
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 1 ||
+        typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) {
+      return '错误：offset 和 limit 必须是正整数';
+    }
+    if (offset > total) return `已到文件结尾（共 ${total} 行）`;
+    const start = offset - 1;
     const slice = lines.slice(start, start + limit);
     const body = slice.map((l, i) => `${String(start + i + 1).padStart(6)}\t${l}`).join('\n');
     const note =
