@@ -7,6 +7,14 @@ import { previewDiff } from '../../kernel/ui.ts';
 import { preSnapshot, recordWrite } from './filejournal.ts';
 import { resolvePath, isWriteTrusted } from './pathguard.ts';
 
+/** 唯一性按起点判断，重叠的候选也有歧义。实际替换仍按非重叠匹配执行。 */
+export function countMatches(text: string, needle: string): number {
+  if (!needle) return 0;
+  let count = 0;
+  for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) count++;
+  return count;
+}
+
 export interface EditResult {
   ok: boolean;
   /** ok 时为替换档位（one/all），否则为错误信息 */
@@ -21,7 +29,7 @@ export function applyEdit(
   replaceAll: boolean
 ): EditResult {
   if (!oldString) return { ok: false, message: '错误：old_string 不能为空' };
-  const count = content.split(oldString).length - 1;
+  const count = countMatches(content, oldString);
   if (count === 0) {
     return {
       ok: false,

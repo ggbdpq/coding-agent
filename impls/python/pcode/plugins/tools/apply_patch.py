@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pcode.kernel.plugin import ToolPlugin, define_plugin
+from pcode.plugins.tools.edit import count_matches
 from pcode.plugins.tools.pathguard import resolve_path
 
 
@@ -67,7 +68,7 @@ def _run(args: dict[str, Any]) -> str:
                 errors.append(f'#{i}：无法读取 {file}')
                 continue
             cache[abs_path] = original
-        count = original.count(old_string)
+        count = count_matches(original, old_string)
         if count == 0:
             errors.append(f'#{i}：{file} 中未找到 old_string')
             continue

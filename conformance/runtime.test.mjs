@@ -675,3 +675,22 @@ for (const adapter of [ts, py]) {
     assert.deepEqual(readFileSync(join(dir, files[0])), saved);
   });
 }
+
+
+for (const adapter of [ts, py]) for (const name of ['edit', 'apply_patch']) {
+  test('B04 ' + adapter.name + ' ' + name + ' 重叠时不能默认选第一个匹配', async t => {
+    for (const replace_all of [true, false]) {
+      const edit = { file_path: 'a.txt', old_string: 'log.log', new_string: 'warn', replace_all };
+      const edits = [{ file_path: 'b', old_string: 'old', new_string: 'new' }, edit];
+      const call = { name, arguments: name === 'edit' ? edit : { edits } };
+      const h = await fixture(t, adapter, [{ tool_call: call }, finish],
+        { entry: 'exec', approval: 'yolo', content: 'log.log.log(x)' });
+      const b = join(h.launch.cwd, 'b');
+      writeFileSync(b, 'old');
+      assert.equal((await runCapture(h.launch)).exitCode, 0);
+      assert.deepEqual([readFileSync(h.file, 'utf8'), readFileSync(b, 'utf8')],
+        [replace_all ? 'warn.log(x)' : 'log.log.log(x)', replace_all && name === 'apply_patch' ? 'new' : 'old']);
+      if (!replace_all) assert.match(h.sink.bodies()[1].messages.at(-1).content, /出现.*2 次/);
+    }
+  });
+}

@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { definePlugin } from '../../kernel/plugin.ts';
 import { preSnapshot, recordWrite } from './filejournal.ts';
+import { countMatches } from './edit.ts';
 import { resolvePath } from './pathguard.ts';
 
 export interface PatchEdit {
@@ -89,7 +90,7 @@ export default definePlugin({
         }
         cache.set(abs, original);
       }
-      const count = original.split(oldString).length - 1;
+      const count = countMatches(original, oldString);
       if (count === 0) {
         errors.push(`#${i}：${file} 中未找到 old_string`);
       } else if (count > 1 && !e.replace_all) {

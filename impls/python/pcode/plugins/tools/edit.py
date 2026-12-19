@@ -21,11 +21,21 @@ class EditResult:
     message: str
 
 
+def count_matches(text: str, needle: str) -> int:
+    """唯一性按匹配起点判断，包含重叠的候选。"""
+    count = 0
+    index = text.find(needle)
+    while index >= 0:
+        count += 1
+        index = text.find(needle, index + 1)
+    return count
+
+
 def apply_edit(content: str, old_string: str, new_string: str, replace_all: bool) -> EditResult:
     """纯函数，方便单测：在 content 上执行一次精确替换的唯一性判定。"""
     if not old_string:
         return EditResult(ok=False, message='错误：old_string 不能为空')
-    count = content.count(old_string)
+    count = count_matches(content, old_string)
     if count == 0:
         return EditResult(
             ok=False,
