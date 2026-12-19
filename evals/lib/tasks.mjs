@@ -70,7 +70,7 @@ function validateTask(dir, id, errors, { formal }) {
 
   // 三件套存在性
   const templateDir = join(root, 'template');
-  if (!existsSync(templateDir) || statSync(templateDir).size === 0 || readdirSync(templateDir).length === 0) {
+  if (!existsSync(templateDir) || !statSync(templateDir).isDirectory() || readdirSync(templateDir).length === 0) {
     fail(errors, id, 'template/ 缺失或为空');
   }
   if (!existsSync(join(root, 'tests', 'check.mjs'))) fail(errors, id, '缺 tests/check.mjs');

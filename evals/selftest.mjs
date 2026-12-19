@@ -4,6 +4,7 @@
 // 用法：node evals/selftest.mjs
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { runTask } from './lib/runner.mjs';
 import { parseEventsJsonl, aggregate } from './lib/metrics.mjs';
@@ -16,6 +17,29 @@ const results = [];
 function check(name, cond, detail = '') {
   results.push({ name, ok: !!cond });
   console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${cond ? '' : ` —— ${detail}`}`);
+}
+
+// Windows 上非空目录的 stat.size 也可能为 0，必须检查实际目录项。
+const manifest = validateAll();
+check('C1 正式和开发任务模板均可用', manifest.errors.length === 0, manifest.errors.join(', '));
+
+// 用独立小程序检验排行榜裁判，错序、多余回车都必须失败。
+const ranking = mkdtempSync(join(tmpdir(), 'evals-ranking-'));
+try {
+  for (const [name, scores, end, ok] of [
+    ['平台行尾', '95,95,88,70', 'print(s)', true],
+    ['错序', '95,88,95,70', 'print(s)', false],
+    ['多余回车', '95,95,88,70', "print(s, end='\\r\\n')", false],
+  ]) {
+    writeFileSync(join(ranking, 'top.py'), `import sys
+limit = int(sys.argv[2]) if len(sys.argv) == 3 else 4
+for s in [${scores}][:limit]: ${end}
+`);
+    const r = spawnSync(process.execPath, [join(TASKS_DIR, 'py-feat-02/tests/check.mjs'), ranking], { encoding: 'utf8' });
+    check('C1 排行榜 ' + name, ok ? r.status === 0 : r.status === 1 && r.stderr.includes('无旗标全量倒序'), r.stderr);
+  }
+} finally {
+  rmSync(ranking, { recursive: true, force: true });
 }
 
 // S3a 事件解析：坏行/缺字段必须报违规，合法行必须原样保留
@@ -49,10 +73,10 @@ check('S5-TS 事件流被采集且无契约违规', s5ts.events_jsonl_used === t
 check('S5-TS usage 主口径与 provider 脚本一致（G5 逻辑）', s5ts.metrics.prompt_tokens === s5ts.metrics.provider_prompt_tokens && s5ts.metrics.prompt_tokens > 0);
 check('S5-TS 越界写入=0', s5ts.oob_writes === 0);
 
-// S5-Python：基线无 --events-jsonl → provider 降级口径
+// S5-Python：验证原生事件流与 provider 请求计数一致
 const s5py = await runTask({ ...DEV_PY, adapterId: 'python' });
 check('S5-PY dev 任务成功', s5py.success, JSON.stringify({ status: s5py.status, run: s5py.run.kind, test: s5py.hidden_test.output, stderr: s5py.run.stderr_tail }));
-check('S5-PY 事件降级为 provider 采集且来源标注', s5py.events_jsonl_used === false && s5py.metrics.source_events === 'provider_capture' && s5py.metrics.rounds === 3, JSON.stringify({ used: s5py.events_jsonl_used, source: s5py.metrics.source_events, rounds: s5py.metrics.rounds, requests: s5py.metrics.provider_requests }));
+check('S5-PY 原生事件流与请求计数一致', s5py.events_jsonl_used === true && s5py.metrics.source_events === 'events.jsonl' && s5py.events_contract_violations?.length === 0 && s5py.metrics.provider_requests === 3 && s5py.metrics.rounds === 3, JSON.stringify({ used: s5py.events_jsonl_used, source: s5py.metrics.source_events, rounds: s5py.metrics.rounds, requests: s5py.metrics.provider_requests }));
 
 // S1 剧本耗尽：只给 1 步，后续请求 500 → infra，不得伪装成任务失败
 const s1 = await runTask({ ...DEV_JS, adapterId: 'typescript', plotSteps: [{ tool_call: { name: 'read', arguments: { file_path: 'src/greet.js' } } }] });
