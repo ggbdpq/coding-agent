@@ -70,3 +70,33 @@ test('B5 task 工具保留 cancelled 语义：父取消时工具回传结构化�
   const result = JSON.parse(out.split('\n')[1]) as SubagentResult;
   assert.equal(result.status, 'cancelled', '工具层不得把取消吞成 error');
 });
+
+test('08 父取消正在审批的子任务，释放监听，迟到同意无效且只结束一次', async () => {
+  const parent = new AbortController();
+  const waiting = Promise.withResolvers<void>();
+  const decision = Promise.withResolvers<'allow'>();
+  const { client, calls } = scriptedProvider([{ tool_calls: [{ id: 'w', name: 'write', arguments: '{}' }] }]);
+  let writes = 0;
+  let released = false;
+  const ends: string[] = [];
+  const pending = runSubagent({ description: 'd', prompt: 'p', tools: ['write'] }, {
+    provider: client, signal: parent.signal,
+    availableTools: [fakeTool('write', { needsPermission: true, run: async () => { writes++; return 'ok'; } })],
+    ask: req => {
+      waiting.resolve();
+      assert.ok(req.signal);
+      req.signal.addEventListener('abort', () => { released = true; decision.reject(abortError()); }, { once: true });
+      return decision.promise;
+    },
+    onSubEvent: ev => { if (ev.type === 'turn_end') ends.push(ev.reason); },
+  });
+  await waiting.promise;
+  parent.abort();
+  const result = await pending;
+  decision.resolve('allow');
+  assert.equal(result.status, 'cancelled');
+  assert.deepEqual(ends, ['aborted']);
+  assert.equal(released, true);
+  assert.equal(calls.length, 1);
+  assert.equal(writes, 0);
+});

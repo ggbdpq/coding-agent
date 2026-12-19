@@ -20,6 +20,7 @@ export interface TaskWiring {
   /** 本次 task 调用的 call_id 获取器（壳从父流 tool_call{name:'task'} 事件捕获）；
    * 返回 undefined 时运行器自生成（§8 登记偏差） */
   parentCallId?: () => string | undefined;
+  eventsJsonl?: SubagentDeps['eventsJsonl'];
   /** 父当前可用工具集来源；缺省 = registry 工具 + MCP 桥接工具（§3 R1 交集的右侧） */
   availableTools?: () => ToolDef[];
 }
@@ -118,6 +119,7 @@ export function createTaskTool(wiring: TaskWiring): ToolDef {
         ...(signal ? { signal } : {}),
         ...(wiring.ask ? { ask: wiring.ask } : { ask: (req) => subagentApprovalSlot.ask?.(req) ?? Promise.resolve('deny' as const) }),
         parentCallId: wiring.parentCallId?.() ?? fallbackCallId(),
+        eventsJsonl: wiring.eventsJsonl,
       };
       let result: SubagentResult;
       try {

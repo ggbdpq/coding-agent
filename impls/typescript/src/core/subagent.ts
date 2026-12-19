@@ -113,6 +113,7 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
   const check: TurnDeps['check'] = async (toolName, preview, grantKey) => {
     if (!deps.ask) return false; // exec / --approval never：无询问通道 → 直接拒绝（R3）
     const decision = await deps.ask({
+      signal,
       tool: toolName,
       preview,
       ...(grantKey ? { grantKey, grantLabel: grantLabelFor(grantKey) } : {}),
@@ -139,7 +140,6 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
   let roundsLimitSeen = false;
   // §6 R5：files_touched = 写类工具调用参数中的 file_path 去重（bash 不解析，登记口径）
   const filesTouched: string[] = [];
-  const toolByName = new Map(tools.map((t) => [t.name, t]));
 
   // §4 R3：Token 到限——当前轮执行完后不再发起下一轮（beforeModel 判定跳强制总结）。
   // 事件词汇 limit.kind 无 tokens 取值（B-REQ-1 口径），不发 limit 事件，由 status 承载。
@@ -162,12 +162,10 @@ export async function runSubagent(spec: SubagentSpec, deps: SubagentDeps): Promi
       check,
       // §7 R1：子事件转发（既有词汇原样；壳订阅 onSubEvent 或读 JSONL）
       onText: (delta) => emitSub({ type: 'text_delta', delta }),
-      onToolCall: (callId2, name, args) => {
-        emitSub({ type: 'tool_call', call_id: callId2, name, args });
-        // §6 R5：写类工具的 file_path 记入 files_touched（声明即记，见 B-REQ-1 §6 R5）
-        const tool = toolByName.get(name);
+      onToolCall: (callId2, name, args) => emitSub({ type: 'tool_call', call_id: callId2, name, args }),
+      onToolDeclared: (tool, args) => {
         const p = args.file_path;
-        if (tool?.needsPermission && typeof p === 'string' && p && !filesTouched.includes(p)) {
+        if (tool.needsPermission && typeof p === 'string' && p && !filesTouched.includes(p)) {
           filesTouched.push(p);
         }
       },
