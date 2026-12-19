@@ -15,6 +15,11 @@ export function countMatches(text: string, needle: string): number {
   return count;
 }
 
+/** 无法无损解码时不写回。保留开头的 BOM 作为原文的一部分。 */
+export async function readEditText(file: string): Promise<string> {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(file));
+}
+
 export interface EditResult {
   ok: boolean;
   /** ok 时为替换档位（one/all），否则为错误信息 */
@@ -79,9 +84,9 @@ export default definePlugin({
     const { abs } = resolvePath(file);
     let content: string;
     try {
-      content = await readFile(abs, 'utf8');
+      content = await readEditText(abs);
     } catch {
-      return `错误：无法读取 ${file}（不存在或不可读）`;
+      return `错误：无法读取 ${file}（请检查路径、权限和 UTF-8 编码）`;
     }
     const check = applyEdit(content, oldString, newString, replaceAll);
     if (!check.ok) return check.message;

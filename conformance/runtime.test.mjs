@@ -694,3 +694,24 @@ for (const adapter of [ts, py]) for (const name of ['edit', 'apply_patch']) {
     }
   });
 }
+
+
+for (const adapter of [ts, py]) for (const name of ['edit', 'apply_patch']) {
+  test('B05 ' + adapter.name + ' ' + name + ' 不改写目标外的不可解码字节', async t => {
+    for (const invalid of [false, true]) {
+      const prefix = invalid ? Buffer.of(255) : Buffer.from('\uFEFF合法�');
+      const bytes = word => Buffer.concat([prefix, Buffer.from(word + '\r\n')]);
+      const edit = { file_path: 'a.txt', old_string: 'one', new_string: 'two' };
+      const edits = [{ ...edit, file_path: 'b' }, edit];
+      const call = { name, arguments: name === 'edit' ? edit : { edits } };
+      const h = await fixture(t, adapter, [{ tool_call: call }, finish],
+        { entry: 'exec', approval: 'yolo', content: bytes('one') });
+      const b = join(h.launch.cwd, 'b');
+      writeFileSync(b, 'one');
+      assert.equal((await runCapture(h.launch)).exitCode, 0);
+      assert.deepEqual(readFileSync(h.file), bytes(invalid ? 'one' : 'two'));
+      assert.equal(readFileSync(b, 'utf8'), !invalid && name === 'apply_patch' ? 'two' : 'one');
+      if (invalid) assert.match(h.sink.bodies()[1].messages.at(-1).content, /错误.*UTF-8/is);
+    }
+  });
+}

@@ -2,11 +2,11 @@
 // 文件中唯一存在），任一失败则整体不应用并逐条报告；全部通过后才写入。
 // 预验失败保证零写入；通过后逐文件写入，写入阶段失败不保证回滚。
 // 安全边界：逐次确认，preview 列出全部目标文件。
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { definePlugin } from '../../kernel/plugin.ts';
 import { preSnapshot, recordWrite } from './filejournal.ts';
-import { countMatches } from './edit.ts';
+import { countMatches, readEditText } from './edit.ts';
 import { resolvePath } from './pathguard.ts';
 
 export interface PatchEdit {
@@ -83,9 +83,9 @@ export default definePlugin({
       let original = cache.get(abs);
       if (original === undefined) {
         try {
-          original = await readFile(abs, 'utf8');
+          original = await readEditText(abs);
         } catch {
-          errors.push(`#${i}：无法读取 ${file}`);
+          errors.push(`#${i}：无法读取 ${file}（请检查路径、权限和 UTF-8 编码）`);
           continue;
         }
         cache.set(abs, original);
