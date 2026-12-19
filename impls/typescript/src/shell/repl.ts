@@ -4,7 +4,7 @@ import readline from 'node:readline/promises';
 import path from 'node:path';
 import { runUserTurn } from '../core/turn.ts';
 import { expandAtRefs } from '../core/atrefs.ts';
-import { createPermissionGate } from '../core/permission.ts';
+import { createPermissionGate, type PermissionRequest } from '../core/permission.ts';
 import { subagentApprovalSlot } from '../plugins/tools/task.ts';
 import { c, ellipsis } from '../kernel/ui.ts';
 import type { AgentEvent } from '../kernel/types.ts';
@@ -39,25 +39,29 @@ export async function startRepl(app: App): Promise<void> {
   // 权限 UI 适配：把"打印预览 + 问 y/s/n/a"接进统一闸门；确认中 Ctrl+C = 注入空行 = deny。
   // grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
   const grants = new Set<string>();
-  const askImpl = async ({ tool, preview, grantKey, grantLabel }: { tool: string; preview: string; grantKey?: string; grantLabel?: string }) => {
+  const askImpl = async ({ tool, preview, grantKey, grantLabel, signal }: PermissionRequest, once = false) => {
         const saved = abort;
         abort = null;
         denyConfirm = () => rl.write('\n');
         try {
           console.log(`\n${c.yellow(`── ${tool} 请求执行 ──`)}\n${c.dim(preview)}`);
           // 带 grantKey 的请求多一档 scoped；不带（复合 bash 命令等）保持原三档文案
-          const prompt = grantKey && grantLabel
+          const prompt = once ? '子任务（仅本次）允许? [y=允许 / n=拒绝] ' : grantKey && grantLabel
             ? `允许? [y=允许 / s=${grantLabel} / n=拒绝 / a=本会话全部允许] `
             : '允许? [y=允许 / n=拒绝 / a=本会话全部允许] ';
           for (;;) {
-            const ans = (await rl.question(c.bold(prompt))).trim().toLowerCase();
+            const ans = (await rl.question(c.bold(prompt), { signal })).trim().toLowerCase();
             if (ans === 'y') return 'allow';
+            if (ans === 'n' || ans === '') {
+              if (once) console.log(c.dim(`已拒绝子任务的本次 ${tool} 操作。`));
+              return 'deny';
+            }
+            if (once) { console.log(c.dim('请回答 y / n')); continue; }
             if (ans === 's' && grantKey) return 'scoped';
             if (ans === 'a') {
               console.log(c.yellow('本会话后续操作不再逐次确认（可用 /yolo 切回）。'));
               return 'always';
             }
-            if (ans === 'n' || ans === '') return 'deny';
             console.log(c.dim(grantKey ? '请回答 y / s / n / a' : '请回答 y / n / a'));
           }
         } finally {
@@ -68,7 +72,7 @@ export async function startRepl(app: App): Promise<void> {
   const gate = createPermissionGate({ ask: askImpl }, app.yolo, grants);
   // 子智能体审批冒泡（B-REQ-2）：task 工具经槽位转发到本壳的同一张审批卡片；
   // 父 yolo/grants 不经此通道下传（specs/subagent.md §3 R4）
-  subagentApprovalSlot.ask = askImpl;
+  subagentApprovalSlot.ask = (req) => askImpl(req, true);
 
   console.log(
     [

@@ -46,7 +46,7 @@ export function parseToolArgs(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw && raw.trim() !== '' ? raw : '{}');
+    parsed = JSON.parse(raw || '{}');
   } catch (e) {
     return { ok: false, kind: 'invalid_args', detail: `参数不是合法 JSON（${(e as Error).message}）` };
   }

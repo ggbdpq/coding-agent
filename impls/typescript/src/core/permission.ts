@@ -9,6 +9,8 @@ import type { YoloRef } from '../kernel/types.ts';
 export type PermissionDecision = 'allow' | 'deny' | 'always' | 'scoped';
 
 export interface PermissionRequest {
+  /** 子任务审批必须同时响应父取消和子任务自己的截止时间。 */
+  signal?: AbortSignal;
   tool: string;
   preview: string;
   /** 授权键：scoped 决定按它记忆粒度；为空 = 不可 scoped（如复合 bash 命令），壳不显示该选项 */

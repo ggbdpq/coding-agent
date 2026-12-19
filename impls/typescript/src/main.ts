@@ -133,7 +133,7 @@ try {
 
   if (shellName === 'exec') {
     if (!app.yolo.value) {
-      throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）');
+      throw new Error('exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 tcode 进入交互模式，逐次确认操作。');
     }
     const task = expandAtRefs(rest.join(' ').trim(), cappedRead);
     if (!task) throw new Error('exec 需要任务描述：tcode exec "任务"');

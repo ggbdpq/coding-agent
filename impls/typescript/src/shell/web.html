@@ -1546,7 +1546,7 @@
   };
   function permissionCard(ev, parent) {
     const card = row('perm', undefined, parent); card.dataset.permissionId = ev.id;
-    row('title', `${ev.tool} 请求执行`, card);
+    row('title', `${ev.once ? '子任务（仅本次）' : ''}${ev.tool} 请求执行`, card);
     const pre = document.createElement('pre'); card.append(pre);
     for (const line of String(ev.preview ?? '').split('\n')) {
       const span = document.createElement('span'); span.textContent = line;
@@ -1554,13 +1554,22 @@
       pre.append(span);
     }
     const bar = document.createElement('div'); bar.className = 'bar';
-    for (const [label, decision] of [['允许', 'allow'], ['拒绝', 'deny'], ['本会话全部允许', 'always']]) {
+    const choices = [['允许', 'allow'], ['拒绝', 'deny']];
+    if (!ev.once) {
+      if (ev.grantKey && ev.grantLabel) choices.push([ev.grantLabel, 'scoped']);
+      choices.push(['本会话全部允许', 'always']);
+    }
+    for (const [label, decision] of choices) {
       const button = document.createElement('button'); button.textContent = label; if (decision === 'allow') button.className = 'primary';
       button.disabled = permissionRequests.has(ev.id) || !connected;
       button.onclick = async () => {
         if (permissionRequests.has(ev.id)) return;
         permissionRequests.add(ev.id); card.querySelectorAll('button').forEach((b) => { b.disabled = true; }); clearError();
-        try { const result = await api('/permission', { id: ev.id, decision }); applyState(result.state || await api('/state')); }
+        try {
+          const result = await api('/permission', { id: ev.id, decision });
+          applyState(result.state || await api('/state'));
+          if (ev.once && decision === 'deny') showNotice(`已拒绝子任务的本次 ${ev.tool} 操作。`);
+        }
         catch (error) { showError(error); }
         finally { permissionRequests.delete(ev.id); if (card.isConnected) renderLog(); }
       };
@@ -1603,7 +1612,13 @@
         }
         case 'tool_result': {
           const tool = tools.get(ev.call_id);
-          if (tool) { tool.summary.parentElement.dataset.state = 'done'; toolSummary(tool.summary, ev.name, `${ev.ms} ms`); tool.output.textContent = ev.output ?? ev.summary; }
+          if (!tool) { row('dim', ev.summary, fragment); break; } // R6 的 Plan 拒绝只有结果
+          tool.summary.parentElement.dataset.state = 'done';
+          toolSummary(tool.summary, ev.name, `${ev.ms} ms`);
+          const output = ev.output ?? ev.summary;
+          tool.output.textContent = ev.name === 'task' && output.includes('"files_touched"')
+            ? 'files_touched 仅列声明路径，含被拒绝或失败的请求。请核对文件差异确认实际改动。\n' + output
+            : output;
           break;
         }
         case 'trimmed': row('dim', `上下文已省略 ${ev.count} 条早期工具输出`, fragment); break;
@@ -2469,6 +2484,7 @@
       if (ev.type === 'usage') {
         view.usage.prompt_tokens += ev.prompt_tokens || 0; view.usage.completion_tokens += ev.completion_tokens || 0;
       }
+      if (ev.type === 'tool_result' && ev.sessionUsage) view.usage = ev.sessionUsage;
       controls(); renderLog();
       if (ev.type === 'turn_end' && !$('diff-panel').hidden) void loadChanges();
     } catch (error) { showError(new Error('无法同步会话状态：' + error.message)); }

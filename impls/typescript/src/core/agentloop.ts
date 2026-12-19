@@ -42,6 +42,8 @@ export interface TurnDeps {
   signal?: AbortSignal;
   onText?: (delta: string) => void;
   onToolCall?: (callId: string, name: string, args: Record<string, unknown>) => void;
+  /** 参数合法即登记声明路径，Plan 拦截时仍不发 tool_call。 */
+  onToolDeclared?: (tool: ToolDef, args: Record<string, unknown>) => void;
   onToolResult?: (callId: string, name: string, result: string, ms: number) => void;
   /** WP3：参数校验失败/未知工具事件；发生时工具不执行、tool 消息为固定话术 */
   onToolError?: (e: { call_id: string; name: string; kind: ToolErrorKind; detail: string }) => void;
@@ -127,6 +129,7 @@ export async function runTurn(messages: ChatMessage[], deps: TurnDeps): Promise<
       if (deps.app?.planMode.value && tool?.needsPermission) {
         return Promise.resolve({ content: PLAN_MODE_DENY_TEXT, status: 'blocked', ms: 0 });
       }
+      deps.onToolCall?.(call.call.id, call.name, call.args);
       return next();
     },
   };
@@ -233,7 +236,7 @@ export async function runTurn(messages: ChatMessage[], deps: TurnDeps): Promise<
         continue;
       }
       const args = r.args;
-      deps.onToolCall?.(call.id, tool.name, args);
+      deps.onToolDeclared?.(tool, args);
       // WP1：Plan Mode / 权限检查经中间件洋葱（外→内），此处只按 ToolOutcome 归一落账
       const parsed: ParsedToolCall = { call, name: tool.name, args };
       const outcome = await (mw.wrapToolCall

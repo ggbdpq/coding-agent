@@ -73,19 +73,14 @@ function fakeApp(planOn: boolean): App {
 test('Plan Mode 开启：写类工具被拒并引导产出计划，读类工具正常', async () => {
   const app = fakeApp(true);
   const events: AgentEvent[] = [];
-  // 最多两轮：第一轮 write 被拒，第二轮 read 正常执行后无工具结束
-  await runUserTurn(app, '做个计划', {
-    emit: (e) => events.push(e),
-    // 40 轮熔断不至于触发：手动两轮后由假客户端行为自然收敛不了，
-    // 因此这里限制轮数——通过在读执行后中断不可行，改为直接验证前两轮事件。
-    signal: undefined,
-  }).catch(() => {});
+  await runUserTurn(app, '做个计划', { emit: (e) => events.push(e) });
   const results = events.filter(
     (e): e is Extract<AgentEvent, { type: 'tool_result' }> => e.type === 'tool_result'
   );
-  assert.ok(results.length >= 2, '应有两次工具回合');
-  const writeDenied = results.find((r) => r.name === 'write');
-  assert.ok(events.some((event) => event.type === 'tool_call' && event.call_id === writeDenied?.call_id), '拒绝结果仍需对应调用事件，界面与回放才能配对');
+  assert.deepEqual(results.map(r => [r.name, r.call_id]), [['write', 'c1'], ['read', 'c2']]);
+  const writeDenied = results[0];
+  assert.equal(writeDenied.ms, 0);
+  assert.deepEqual(events.filter(e => e.type === 'tool_call').map(e => [e.name, e.call_id]), [['read', 'c2']]);
   assert.ok(
     writeDenied && writeDenied.summary.includes('Plan Mode'),
     'write 应被 Plan Mode 拒绝'

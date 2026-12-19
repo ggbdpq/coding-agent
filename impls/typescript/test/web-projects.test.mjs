@@ -54,8 +54,8 @@ async function fixture(t, { sessions = [] } = {}) {
     });
   }
   async function stop() { child.kill(); await Promise.race([new Promise((resolve) => child.once('close', resolve)), delay(200)]); }
-  await start();
   t.after(async () => { await stop(); provider.closeAllConnections(); await new Promise((resolve) => provider.close(resolve)); });
+  await start();
   return { root, data, a, b, files, configFile,
     state: async () => (await fetch(url + 'state')).json(),
     post: (route, body = {}) => fetch(url + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),

@@ -30,6 +30,22 @@ function jsonObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** Web 活动只含父流。子用量取 task 回执末行，不能再累加导出的 depth=1 事件。 */
+export function addActivityUsage(total: { prompt_tokens: number; completion_tokens: number }, event: Record<string, unknown>) {
+  if (event.depth === 1) return;
+  let usage;
+  if (event.type === 'usage') usage = event;
+  else if (event.type === 'tool_result' && event.name === 'task' && typeof event.output === 'string') {
+    const cut = event.output.lastIndexOf('\n');
+    if (cut < 0) return;
+    try { usage = jsonObject(JSON.parse(event.output.slice(cut + 1))?.usage); }
+    catch { return; } // 非结构化的失败回执
+  }
+  if (!usage) return;
+  total.prompt_tokens += Number(usage.prompt_tokens) || 0;
+  total.completion_tokens += Number(usage.completion_tokens) || 0;
+}
+
 export class SessionStore {
   private filePath: string | null = null;
   private sessionId: string | null = null;
@@ -169,10 +185,7 @@ export class SessionStore {
       const label = (typeof event?.text === 'string' ? event.text : typeof message?.content === 'string' ? message.content : '').slice(0, 100);
       const usage = { prompt_tokens: 0, completion_tokens: 0 };
       for (const record of records) {
-        if (record.type === 'activity' && record.event?.type === 'usage') {
-          usage.prompt_tokens += Number(record.event.prompt_tokens) || 0;
-          usage.completion_tokens += Number(record.event.completion_tokens) || 0;
-        }
+        if (record.type === 'activity' && record.event) addActivityUsage(usage, record.event);
       }
       latest.set(key, { id, file, mtime, title: titles[key] || titles[id] || label || '新会话', label, cwd: project, usage });
     }

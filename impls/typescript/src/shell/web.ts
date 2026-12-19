@@ -7,12 +7,12 @@ import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFileSync, statSync, lstatSync, existsSync, mkdirSync, writeFileSync, renameSync, realpathSync, unlinkSync } from 'node:fs';
 import nodePath from 'node:path';
-import { createPermissionGate, type PermissionDecision } from '../core/permission.ts';
+import { createPermissionGate, type PermissionDecision, type PermissionRequest } from '../core/permission.ts';
 import { runUserTurn } from '../core/turn.ts';
 import type { AgentEvent } from '../kernel/types.ts';
 import { VERSION, selectProvider, type App } from '../kernel/app.ts';
 import { saveWebConfig, saveModelProfile, selectModelProfile, deleteModelProfile, importModelProfiles, saveMcpServer, deleteMcpServer, saveWorkspace, saveProjectArchive, removeProject, saveWebPreferences, ConfigInputError } from '../kernel/config.ts';
-import { SessionStore } from '../core/session.ts';
+import { addActivityUsage, SessionStore } from '../core/session.ts';
 import { subagentApprovalSlot } from '../plugins/tools/task.ts';
 import type { ChatMessage } from '../kernel/types.ts';
 import { definePlugin } from '../kernel/plugin.ts';
@@ -71,15 +71,13 @@ export async function startWeb(app: App): Promise<void> {
   const permissions = new Map<string, Record<string, unknown>>();
   // grants：scoped（"本会话允许此类"）的会话内记忆，进程内、不持久化；always 仍走 yolo（R3 不变）
   const grants = new Set<string>();
-  const askImpl = ({ tool, preview, grantKey, grantLabel }: {
-    tool: string; preview: string; grantKey?: string; grantLabel?: string;
-  }) =>
+  const askImpl = ({ tool, preview, grantKey, grantLabel, signal = abort?.signal }: PermissionRequest, once = false) =>
         new Promise<PermissionDecision>((resolve, reject) => {
           const id = `p${++permSeq}`;
-          const signal = abort?.signal;
           const cancel = () => {
             pending.delete(id);
             permissions.delete(id);
+            if (once && !abort?.signal.aborted) { status = 'running'; sendState(); }
             reject(new DOMException('用户已停止', 'AbortError'));
           };
           if (signal?.aborted) { cancel(); return; }
@@ -92,7 +90,7 @@ export async function startWeb(app: App): Promise<void> {
           });
           status = 'waiting_approval';
           // grantKey 为空 = 不可 scoped，载荷不带键，UI 不显示该选项（字段为增量，供审批卡片渲染第四个按钮）
-          const request = { type: 'permission', id, tool, preview, ...(grantKey ? { grantKey, grantLabel } : {}) };
+          const request = { type: 'permission', id, tool, preview, ...(once ? { once } : grantKey ? { grantKey, grantLabel } : {}) };
           permissions.set(id, request);
           sendEvent(request);
         });
@@ -100,7 +98,7 @@ export async function startWeb(app: App): Promise<void> {
 
   // 子智能体审批冒泡（specs/subagent.md §3 R3）：子审批复用同一张 web 审批卡片；
   // 父 yolo/grants 不经此通道下传。应答的 always/scoped 对子调用只放行本次。
-  subagentApprovalSlot.ask = (req) => askImpl(req);
+  subagentApprovalSlot.ask = (req) => askImpl(req, true);
 
   // ponytail: 命令插件以 console.log 输出，这里临时接管收进缓冲返回给浏览器；
   // 要更干净就给 App 加输出通道，等更多消费方出现再抽象
@@ -171,10 +169,7 @@ export async function startWeb(app: App): Promise<void> {
     status = 'idle'; turnId = null; storageError = undefined;
     for (const event of events) {
       seq = Math.max(seq, Number(event.seq) || 0);
-      if (event.type === 'usage') {
-        usage.prompt_tokens += Number(event.prompt_tokens) || 0;
-        usage.completion_tokens += Number(event.completion_tokens) || 0;
-      }
+      addActivityUsage(usage, event);
       if (event.type === 'turn_start') turnId = String(event.id);
       if (event.type === 'turn_end') status = String(event.reason);
       activity.push(event); if (persist) store.appendActivity(event);
@@ -232,6 +227,7 @@ export async function startWeb(app: App): Promise<void> {
   }
 
   function resetModes() {
+    grants.clear();
     app.yolo.value = app.config.approval === 'never';
     app.planMode.value = false;
   }
@@ -350,11 +346,11 @@ export async function startWeb(app: App): Promise<void> {
         sendEvent({ type: 'tool_call', call_id: ev.call_id, name: ev.name, args: ev.args });
         break;
       case 'tool_result':
-        sendEvent({ ...ev });
+        addActivityUsage(usage, ev);
+        sendEvent({ ...ev, ...(ev.name === 'task' ? { sessionUsage: { ...usage } } : {}) });
         break;
       case 'usage':
-        usage.prompt_tokens += ev.prompt_tokens;
-        usage.completion_tokens += ev.completion_tokens;
+        addActivityUsage(usage, ev);
         sendEvent(ev); break;
       case 'compact': sendEvent(ev); break;
       case 'trimmed':
