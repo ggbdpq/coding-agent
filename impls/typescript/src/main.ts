@@ -51,10 +51,12 @@ for (let i = 0; i < args.length; i++) {
   }
   if (args[i] === '--events-jsonl') {
     const v = args[i + 1];
-    if (v !== undefined && !v.startsWith('--')) {
-      eventsJsonlPath = v;
-      i++;
+    if (!v?.trim() || v.startsWith('--')) {
+      console.error('--events-jsonl 需要日志文件路径，例如 --events-jsonl events.jsonl');
+      process.exit(1);
     }
+    eventsJsonlPath = v;
+    i++;
     continue;
   }
   clean.push(args[i]);

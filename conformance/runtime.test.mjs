@@ -634,3 +634,19 @@ for (const adapter of [ts, py]) {
     }
   });
 }
+
+
+for (const adapter of [ts, py]) {
+  test('B02 ' + adapter.name + ' 指定审计选项后不得静默丢失路径', async t => {
+    for (const value of [['audit log.jsonl'], [], ['']]) {
+      const h = await fixture(t, adapter, [{ tool_call: write }, finish], { entry: 'exec', approval: 'yolo' });
+      h.launch.args.push('--events-jsonl', ...value);
+      const r = await runCapture(h.launch);
+      const validPath = !!value[0];
+      assert.deepEqual([r.exitCode === 0, h.sink.count(), readFileSync(h.file, 'utf8')],
+        validPath ? [true, 2, 'new'] : [false, 0, 'original\n'], JSON.stringify(value));
+      if (validPath) assert.equal(rowsOf(join(h.launch.cwd, value[0])).at(-1).reason, 'completed');
+      else assert.match(r.stderr, /--events-jsonl/);
+    }
+  });
+}

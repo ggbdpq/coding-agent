@@ -139,7 +139,10 @@ def main(argv: list[str] | None = None) -> None:
             except TypeError:  # stdin 不支持 line_buffering
                 reconfigure(encoding='utf-8')
 
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.events_jsonl is not None and not args.events_jsonl.strip():
+        parser.error('--events-jsonl 需要日志文件路径，例如 --events-jsonl events.jsonl')
 
     # 参数规整：第一个位置参数只认 repl/exec；否则整体视为 repl 的多余参数（与 tcode 同法）
     if args.shell in ('repl', 'exec'):
