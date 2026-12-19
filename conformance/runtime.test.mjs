@@ -1,7 +1,7 @@
 // 真实入口的双端契约，独立于场景比对与 ALLOW_DIFF。node --test conformance/runtime.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -821,4 +821,33 @@ for (const adapter of [ts, py]) test('B09 ' + adapter.name + ' 超限后给出�
   assert.ok(result.stdout.includes(refusal));
   assert.match(requests[0].tools.find(tool => tool.function.name === 'read').function.description, /1 MiB/);
   assert.equal(requests[2].messages.at(-1).content.trim(), '2:INCIDENT-1257');
+});
+
+
+for (const adapter of [ts, py]) test('B10 ' + adapter.name + ' 指定 glob 时仍尊重项目忽略规则', async t => {
+  const patterns = ['*.ts', 'src/**/*.ts'];
+  const calls = patterns.flatMap(pattern => [
+    { name: 'glob', arguments: { pattern } },
+    { name: 'grep', arguments: { pattern: 'CONTRACT', include: pattern } },
+  ]);
+  const tool_calls = calls.map((call, i) => fragment(i, JSON.stringify(call.arguments), call.name));
+  const h = await fixture(t, adapter, [{ deltas: [{ tool_calls }] }, finish], { entry: 'exec', approval: 'yolo' });
+  const cwd = h.launch.cwd;
+  execFileSync('git', ['init', '-q'], { cwd });
+  mkdirSync(join(cwd, 'src/lib'), { recursive: true });
+  writeFileSync(join(cwd, '.gitignore'), 'generated.ts\n');
+  for (const file of ['src/lib/kept.ts', 'src/lib/generated.ts', 'src/other.js', 'top.ts'])
+    writeFileSync(join(cwd, file), 'CONTRACT\n');
+  assert.equal(execFileSync('git', ['check-ignore', 'src/lib/generated.ts'], { cwd, encoding: 'utf8' }).trim(),
+    'src/lib/generated.ts');
+  assert.equal((await runCapture(h.launch)).exitCode, 0);
+  const replies = h.sink.bodies()[1].messages.filter(m => m.role === 'tool').map(m => m.content);
+  t.diagnostic(JSON.stringify(replies));
+  assert.equal(replies.length, 4);
+  for (const [i, text] of replies.entries()) {
+    assert.match(text, /kept\.ts/);
+    assert.doesNotMatch(text, /generated\.ts|other\.js/);
+    assert.equal(text.includes('top.ts'), i < 2);
+    if (i % 2) assert.match(text, /1:CONTRACT/);
+  }
 });

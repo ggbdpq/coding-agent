@@ -1,32 +1,53 @@
-"""rg 工具函数：glob/grep 两个工具共用。约定退出码：0 有匹配、1 无匹配、≥2 出错。"""
+"""glob 和 grep 的公共筛选器，-g 不能覆盖项目的忽略规则。"""
 from __future__ import annotations
 
-import os
 import subprocess
-import sys
-from typing import Any
 
-_CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+def _capture(args: list[str]) -> str:
+    proc = subprocess.run(['rg', *args], capture_output=True,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    err = proc.stderr.decode('utf-8', errors='replace').strip()
+    if proc.returncode != 0 and (proc.returncode != 1 or err):
+        raise ValueError(f'rg 退出码 {proc.returncode}：{err[:500]}')
+    return proc.stdout.decode('utf-8', errors='replace')
+
+
+def _search(args: list[str], cap: int) -> str:
+    options = args[:args.index('--')] if '--' in args else args
+    if '-g' not in options:
+        return _capture(args)
+    g = options.index('-g')
+    pattern = args[g + 1]
+    if '/' not in pattern and '\\' not in pattern and not pattern.startswith('!'):
+        return _capture([*args[:g], '--type-add', 'agentfilter:' + pattern, '-t', 'agentfilter', *args[g + 2:]])
+
+    # 文件类型只认文件名。有目录的 glob 用两份清单的交集，保留 rg 的匹配语义。
+    listing = args[0] == '--files'
+    root = [] if listing else ['--', args[-1]]
+    allowed = set(_capture(['--files', '-0', *root]).split('\0'))
+    matches = _capture(['--files', '-0', '-g', pattern, *root]).split('\0')
+    paths = [file for file in matches if file and file in allowed]
+    if listing:
+        return '\n'.join(paths)
+    result = ''
+    i = 0
+    while i < len(paths) and len(result) <= cap:
+        start, size = i, 0
+        while i < len(paths) and size < 12000:
+            size += len(paths[i]) + 3
+            i += 1
+        result += _capture(['-n', '-S', '-H', '--', args[-2], *paths[start:i]])
+    return result
 
 
 def run_rg(rg_args: list[str], cap: int = 8000) -> str:
-    popen_kwargs: dict[str, Any] = dict(
-        cwd=os.getcwd(), stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    if sys.platform == 'win32':
-        popen_kwargs['creationflags'] = _CREATE_NO_WINDOW
     try:
-        proc = subprocess.Popen(['rg', *rg_args], **popen_kwargs)
+        text = _search(rg_args, cap)
     except OSError as e:
         return f'错误：无法启动 rg（{e}）。本工具依赖 ripgrep，请先安装。'
-    out, err = proc.communicate()
-    out_text = out.decode('utf-8', errors='replace')
-    err_text = err.decode('utf-8', errors='replace')
-    code = proc.returncode
-    if code == 1 and not err_text.strip():
-        return '无匹配'
-    if code is not None and code > 1:
-        return f'错误：rg 退出码 {code}：{err_text.strip()[:500]}'
-    if len(out_text) > cap:
-        out_text = out_text[:cap] + '\n…（结果超长已截断）'
-    return out_text.rstrip('\n') or '无匹配'
+    except ValueError as e:
+        return f'错误：{e}'
+    if len(text) > cap:
+        return f'{text[:cap]}\n…（结果超长已截断）'
+    return text.rstrip('\n') or '无匹配'
