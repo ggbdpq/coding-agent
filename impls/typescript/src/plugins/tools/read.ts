@@ -1,4 +1,4 @@
-// read 工具：带行号读文件，支持 offset/limit 分段；超大文件拒读并提示分段。
+// read 工具：带行号读文件，支持 offset/limit 分段；超限时拒读整份文件。
 // 路径先过守卫统一解析（读操作免确认，但解析规则与写类保持一致）。
 import { readFile, stat } from 'node:fs/promises';
 import { definePlugin } from '../../kernel/plugin.ts';
@@ -11,7 +11,7 @@ export default definePlugin({
   name: 'read',
   kind: 'tool',
   description:
-    '读取文件内容，带行号（1-based）。大文件可用 offset（起始行）和 limit（最多行数）分段读取。',
+    '读取文件内容，带行号（1-based）。仅支持不超过 1 MiB 的文件，可用 offset（起始行）和 limit（最多行数）分段读取。',
   parameters: {
     type: 'object',
     properties: {
@@ -31,7 +31,7 @@ export default definePlugin({
     if (!st) return `错误：文件不存在：${file}`;
     if (st.isDirectory()) return `错误：${file} 是目录，请用 glob 列文件`;
     if (st.size > MAX_BYTES) {
-      return `错误：文件过大（${st.size} 字节，上限 ${MAX_BYTES}），请用 offset/limit 分段读取`;
+      return `错误：文件过大（${st.size} 字节，上限 ${MAX_BYTES}），分页也受此限制。可用 grep 指定 path 和 pattern 定位，或提供较小的文件片段`;
     }
     const text = await readFile(abs, 'utf8');
     const lines = text.split('\n');

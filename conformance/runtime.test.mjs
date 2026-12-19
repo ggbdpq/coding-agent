@@ -801,3 +801,24 @@ for (const adapter of [ts, py]) test('B08 ' + adapter.name + ' 翻页越界不�
   }
   assert.match(results[3], /错误.*正整数/);
 });
+
+
+for (const adapter of [ts, py]) test('B09 ' + adapter.name + ' 超限后给出可行的日志定位方式', async t => {
+  const file_path = 'a.txt';
+  const steps = [
+    { name: 'read', arguments: { file_path, offset: 2, limit: 1 } },
+    { name: 'grep', arguments: { path: file_path, pattern: 'INCIDENT' } },
+  ].map(tool_call => ({ tool_call }));
+  const h = await fixture(t, adapter, [...steps, finish], { entry: 'exec', approval: 'yolo',
+    content: 'x'.repeat(1024 * 1024) + '\nINCIDENT-1257\n' });
+  const result = await runCapture(h.launch);
+  assert.equal(result.exitCode, 0);
+  const requests = h.sink.bodies();
+  assert.equal(requests.length, 3);
+  const refusal = requests[1].messages.at(-1).content;
+  assert.match(refusal, /文件过大.*1048576.*grep/);
+  assert.doesNotMatch(refusal, /请用 offset/);
+  assert.ok(result.stdout.includes(refusal));
+  assert.match(requests[0].tools.find(tool => tool.function.name === 'read').function.description, /1 MiB/);
+  assert.equal(requests[2].messages.at(-1).content.trim(), '2:INCIDENT-1257');
+});
