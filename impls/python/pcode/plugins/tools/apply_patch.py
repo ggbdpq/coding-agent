@@ -32,7 +32,9 @@ def _preview(args: dict[str, Any]) -> str:
     rows = []
     for edit in edits:
         if isinstance(edit, dict):
-            file = str(edit.get('file_path'))
+            file = edit.get('file_path')
+            if not isinstance(file, str):
+                file = '（无效的 file_path）'
             files.add(file)
             scope = '（全部替换）' if edit.get('replace_all') is True else ''
             rows.append(f'  · {file}{scope}')
@@ -53,8 +55,14 @@ def _run(args: dict[str, Any]) -> str:
     errors: list[str] = []
     for i, item in enumerate(raw):
         e = item if isinstance(item, dict) else {}
-        file = str(e.get('file_path') or '')
-        old_string = str(e.get('old_string') or '')
+        file = e.get('file_path')
+        old_string = e.get('old_string')
+        if not isinstance(file, str) or not isinstance(old_string, str):
+            errors.append(f'#{i}：file_path 和 old_string 必须是字符串')
+            continue
+        if 'replace_all' in e and not isinstance(e['replace_all'], bool):
+            errors.append(f'#{i}：replace_all 必须是布尔值')
+            continue
         new_string = str(e.get('new_string') or '')
         replace_all = e.get('replace_all') is True
         if not file or not old_string:

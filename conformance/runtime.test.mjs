@@ -768,3 +768,20 @@ for (const adapter of [ts, py]) test('B06 ' + adapter.name + ' 混合补丁按�
   assert.deepEqual([readFileSync(h.file, 'utf8'), readFileSync(b, 'utf8')], ['bba', 'y']);
   assert.match(h.sink.bodies()[1].messages.at(-1).content, /3 处编辑，涉及 2 个文件/);
 });
+
+
+for (const adapter of [ts, py]) test('B07 ' + adapter.name + ' 补丁不把数字路径转成文件名', async t => {
+  for (const file_path of ['42', 42]) {
+    const edits = [{ file_path: 'a.txt', old_string: 'original', new_string: 'new' },
+      { file_path, old_string: '42', new_string: '20' }];
+    const h = await fixture(t, adapter, [{ tool_call: { name: 'apply_patch', arguments: { edits } } }, finish],
+      { entry: 'exec', approval: 'yolo' });
+    const other = join(h.launch.cwd, '42');
+    writeFileSync(other, '42');
+    assert.equal((await runCapture(h.launch)).exitCode, 0);
+    const valid = typeof file_path === 'string';
+    assert.deepEqual([readFileSync(h.file, 'utf8'), readFileSync(other, 'utf8')],
+      valid ? ['new\n', '20'] : ['original\n', '42']);
+    if (!valid) assert.match(h.sink.bodies()[1].messages.at(-1).content, /预验未通过.*file_path/s);
+  }
+});

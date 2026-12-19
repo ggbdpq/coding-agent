@@ -53,7 +53,7 @@ export default definePlugin({
   needsPermission: true,
   preview: (a) => {
     const edits = Array.isArray(a.edits) ? (a.edits as PatchEdit[]) : [];
-    const files = edits.map(e => String(e?.file_path ?? ''));
+    const files = edits.map(e => typeof e?.file_path === 'string' ? e.file_path : '（无效的 file_path）');
     const rows = files.map((file, i) => `  · ${file}${edits[i]?.replace_all === true ? '（全部替换）' : ''}`);
     return `批量补丁：${edits.length} 项编辑，涉及 ${new Set(files).size} 个文件\n${rows.join('\n')}`;
   },
@@ -68,8 +68,16 @@ export default definePlugin({
     const errors: string[] = [];
     for (let i = 0; i < raw.length; i++) {
       const e = raw[i] as Partial<PatchEdit>;
-      const file = String(e.file_path ?? '');
-      const oldString = String(e.old_string ?? '');
+      const file = e.file_path;
+      const oldString = e.old_string;
+      if (typeof file !== 'string' || typeof oldString !== 'string') {
+        errors.push(`#${i}：file_path 和 old_string 必须是字符串`);
+        continue;
+      }
+      if (e.replace_all !== undefined && typeof e.replace_all !== 'boolean') {
+        errors.push(`#${i}：replace_all 必须是布尔值`);
+        continue;
+      }
       const newString = String(e.new_string ?? '');
       if (!file || !oldString) {
         errors.push(`#${i}：缺少 file_path 或 old_string`);
