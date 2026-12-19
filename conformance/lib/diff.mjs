@@ -3,6 +3,16 @@
 // ALLOW_DIFF 仅当差异条目全部携带 policy E 条目引用；allowPolicy 由 runner 显式传入
 // （过渡期宽容只存在于 runner/policy 层，场景源与归一化层不做隐式宽容）。
 
+// E9 收窄裁决见 C-REQ-09。共享能力两端均须通过，子任务仅 TS 实现。
+export function e9Allow(scenarioId, runtime) {
+  const frozen = ["go", "rust", "csharp"].includes(runtime);
+  if ((frozen || runtime === "python") && ["SC-011A", "SC-011B", "SC-011C"].includes(scenarioId))
+    return "E9（ADR-005 子智能体草案，仅 TS 实现）";
+  if (frozen && ["SC-005", "SC-006", "SC-007", "SC-008A", "SC-008B", "SC-009", "SC-010"].includes(scenarioId))
+    return "E9（ADR-004 冻结实现）";
+  return null;
+}
+
 export function diffScenario(scenario, canonical, allowPolicy = null) {
   if (canonical.infra) {
     return { verdict: "INFRA", entries: [{ check: "infrastructure", detail: canonical.infra }] };
@@ -75,4 +85,8 @@ export function diffScenario(scenario, canonical, allowPolicy = null) {
   const cited = entries.filter((e) => e.allow);
   if (cited.length === entries.length) return { verdict: "ALLOW_DIFF", entries };
   return { verdict: "DRIFT", entries };
+}
+
+export function reportVerdict(verdicts) {
+  return ["INFRA", "DRIFT", "ALLOW_DIFF"].find((v) => verdicts.includes(v)) ?? "PASS";
 }

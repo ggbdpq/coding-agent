@@ -30,3 +30,10 @@
 - 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
 -->
 
+
+### C-REQ-09（2026-12-19，SC-009 反例与 E9 适用范围）
+
+- `docs/conformance-normalization-policy.md:41` 写明 SC-005…010“对非 TS 版本判 ALLOW_DIFF”，并要求 2026-11-18 到期未清空即开裁决。`docs/adr/ADR-004-实现分层.md:15–19` 区分 Tier 1 和三种冻结实现，`docs/arch-refactor/five-lang-sync.md:5,18–20` 登记 Python 已同步上限，子任务例外见 `specs/subagent.md:159–169`、ADR-005。旧 `conformance/run.mjs:14–21` 用 runtime !== "typescript" 覆盖两种情形。
+- `node --test --test-name-pattern=09 conformance/runtime.test.mjs` 的隔离样本只把 SC-009 第三次出站请求的 has_tools 从 false 变为 true。原始两端 PASS，变异后严格 diff 均 DRIFT，原政策下 TS DRIFT、Python ALLOW_DIFF，恢复两端 PASS。模拟冻结实现同差异为 ALLOW_DIFF，超时为 INFRA。
+- 另一个独立反例只移除一次 limit。按 `specs/agent-loop.md:109–114` 必须失败，现有 S1–S4 均未变，v1 判定仍 PASS。`docs/conformance-schema.md:17–24` 未采集机器事件，`conformance/scenarios/SC-009-round-limit.mjs:7–9` 只锁请求和退出。独立 JSONL 契约检查检出遗漏，未变更冻结场景。
+- 用户已裁决，SC-005 至 010 仅三种冻结实现保留 E9，Python 与 TS 同样判 DRIFT。SC-011A/B/C 保持 draft，对 Python 及冻结实现保留例外。判定函数移至 `conformance/lib/diff.mjs` 供运行器与反例共用。后续仍需裁决是否将独立 JSONL 检查纳入统一门禁及同步政策原文。

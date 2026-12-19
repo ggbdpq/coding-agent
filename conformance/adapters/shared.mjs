@@ -53,7 +53,10 @@ export function readFixtures(home, fixtures = {}) {
  * - step.finish_reason：覆盖缺省值（tool_calls / stop），截断场景用 "length"。 */
 function encodeOpenaiSse(step) {
   const frames = [];
-  if (step.tool_call) {
+  if (step.deltas) {
+    for (const delta of step.deltas) frames.push({ choices: [{ delta }] });
+    frames.push({ choices: [{ delta: {}, finish_reason: step.finish_reason ?? "tool_calls" }] });
+  } else if (step.tool_call) {
     const args =
       step.tool_call.raw_arguments !== undefined
         ? step.tool_call.raw_arguments
@@ -80,6 +83,7 @@ function encodeOpenaiSse(step) {
     frames.push({ choices: [{ delta: { content: text.slice(mid) } }] });
     frames.push({ choices: [{ delta: {}, finish_reason: step.finish_reason ?? "stop" }] });
   }
+  if (step.usage) frames.push({ choices: [], usage: step.usage });
   return frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("") + "data: [DONE]\n\n";
 }
 
@@ -141,6 +145,10 @@ export function startSink(modelScript) {
               : null;
       } else if (stepped) {
         const step = modelScript.steps[count - 1];
+        if (step?.httpError) {
+          res.writeHead(step.httpError).end('{"error":{"message":"scripted error"}}');
+          return;
+        }
         sse = step ? encodeOpenaiSse(step) : null;
       }
       if (sse) {
@@ -229,8 +237,8 @@ export function runCapture({ cmd, args, cwd, env, timeoutMs = 60_000 }) {
         resolve({ kind: "timeout", timeoutMs });
       }
     }, timeoutMs);
-    child.stdout.on("data", (d) => (stdout += d.toString()));
-    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
     child.on("error", (e) => {
       if (done) return;
       done = true;
@@ -269,14 +277,14 @@ export function runUntilMarker({ cmd, args, cwd, env, marker, timeoutMs = 60_000
         finish({ kind: "timeout", timeoutMs, stdout, stderr });
       }
     }, timeoutMs);
-    child.stdout.on("data", (d) => {
-      stdout += d.toString();
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      stdout += d;
       if (!killed && marker && stdout.includes(marker)) {
         killed = true;
         child.kill("SIGKILL");
       }
     });
-    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
     child.on("error", (e) => finish({ kind: "spawn_error", message: String(e) }));
     child.on("close", (code, signal) => {
       if (done) return;
@@ -350,14 +358,14 @@ export function runScripted({ cmd, args, cwd, env, steps = [], timeoutMs = 60_00
       }
     }, timeoutMs);
 
-    child.stdout.on("data", (d) => {
-      stdout += d.toString();
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      stdout += d;
       if (!sawFirst) {
         sawFirst = true;
         setTimeout(() => runStep(0), 400);
       }
     });
-    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
     child.on("error", (e) => finish({ kind: "spawn_error", message: String(e) }));
     child.on("close", (code) => finish({ kind: "exited", exitCode: code, stdout, stderr }));
   });

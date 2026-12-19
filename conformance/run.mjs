@@ -1,24 +1,15 @@
 // 一致性 runner 入口：node conformance/run.mjs <scenario-id|all>
 // 流程：R-schema-1 门 → 逐适配器 prepare(新鲜度门)/execute(只采集) → normalize → diff → 报告。
-// 退出码：0=全 PASS；1=存在 DRIFT；2=存在 INFRA 或门失败（fail closed）。
+// 退出码：0=PASS 或 ALLOW_DIFF；1=存在 DRIFT；2=存在 INFRA 或门失败（fail closed）。
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { normalize, schemaGate } from "./lib/normalize.mjs";
-import { diffScenario } from "./lib/diff.mjs";
+import { diffScenario, e9Allow, reportVerdict } from "./lib/diff.mjs";
 import { runScenario } from "./adapters/shared.mjs";
 
 const CONF = fileURLToPath(new URL(".", import.meta.url));
 const ADAPTER_NAMES = ["typescript", "python", "go", "rust", "csharp"];
-
-// E9 过渡期宽容（docs/conformance-normalization-policy.md §2 E9）：ADR-003 轮内控制点 TS 先行，
-// 这些场景对非 TS 版本的行为差异判 ALLOW_DIFF 并引用 E9；TS 版结果不受影响，缺失运行时仍 INFRA。
-// 复查日期 2026-11-18：届时五版应同步完毕，本清单清空。
-const E9_TS_FIRST_PREFIXES = ["SC-005", "SC-006", "SC-007", "SC-008", "SC-009", "SC-010", "SC-011"];
-const e9Allow = (scenarioId, runtime) =>
-  E9_TS_FIRST_PREFIXES.some((p) => scenarioId.startsWith(p)) && runtime !== "typescript"
-    ? "E9（ADR-003 TS 先行，复查 2026-11-18）"
-    : null;
 
 function freshLabel(f) {
   if (!f.ok) return "FAIL";
@@ -99,10 +90,9 @@ function render(scenario, gateFail, results) {
     lines.push("");
   }
   if (results) {
-    const hasDrift = results.some((r) => r.diff.verdict === "DRIFT");
-    const hasInfra = results.some((r) => r.diff.verdict === "INFRA");
+    const verdict = reportVerdict(results.map((r) => r.diff.verdict));
     lines.push(
-      `## 总判定：${gateFail ? "GATE_FAIL" : hasDrift ? "DRIFT" : hasInfra ? "INFRA" : "PASS"}（${results.filter((r) => r.diff.verdict === "PASS").length}/${results.length} PASS）`,
+      `## 总判定：${gateFail ? "GATE_FAIL" : verdict}（${results.filter((r) => r.diff.verdict === "PASS").length}/${results.length} PASS）`,
     );
     lines.push("");
   }
