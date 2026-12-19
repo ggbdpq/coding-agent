@@ -2,7 +2,7 @@
 // 不改 turn 的唯一生产者地位。评测运行器（evals/）与审计经此采集事件流。
 // 每行 = AgentEvent 原样展开 + 导出契约字段（ts/session_id/depth/parent_call_id），
 // 导出字段固定排在展开之后——事件自身字段不可能覆盖导出契约字段。
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, closeSync, openSync, readSync, statSync } from 'node:fs';
 import type { AgentEvent } from '../kernel/types.ts';
 
 /** 导出行类型：AgentEvent 加四个导出契约字段（字段名随 JSONL 线格式用 snake_case） */
@@ -26,6 +26,16 @@ export function createEventsJsonlSink(
   filePath: string,
   session: EventsJsonlSession
 ): (ev: AgentEvent) => void {
+  // 旧文件的最后一个对象可能没有行尾。只探测尾字节，不读入整份日志。
+  let prefix = '';
+  const stat = statSync(filePath, { throwIfNoEntry: false });
+  if (stat?.isFile() && stat.size > 0) {
+    const fd = openSync(filePath, 'r');
+    try {
+      const last = Buffer.alloc(1);
+      if (readSync(fd, last, 0, 1, stat.size - 1) && last[0] !== 10) prefix = '\n';
+    } finally { closeSync(fd); }
+  }
   const depth = session.depth ?? 0;
   const parentCallId = session.parentCallId ?? null;
   return (ev: AgentEvent) => {
@@ -36,6 +46,7 @@ export function createEventsJsonlSink(
       depth,
       parent_call_id: parentCallId,
     };
-    appendFileSync(filePath, `${JSON.stringify(line)}\n`);
+    appendFileSync(filePath, prefix + JSON.stringify(line) + '\n');
+    prefix = '';
   };
 }

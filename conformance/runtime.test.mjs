@@ -613,3 +613,24 @@ test('09 审批提示跨 stdout 字节块时仍能识别并应答', async () => 
   assert.equal(raw.stdout, '>允许?');
   assert.equal(raw.exitCode, 0);
 });
+
+
+for (const adapter of [ts, py]) {
+  test('B01 ' + adapter.name + ' 追加审计事件保留旧行边界', async t => {
+    for (const tail of ['\n', '']) {
+      const h = await fixture(t, adapter, [finish], { entry: 'exec', approval: 'yolo' });
+      const path = join(h.home, 'audit.jsonl');
+      const prior = '{"type":"turn_end","reason":"completed"}';
+      writeFileSync(path, prior + tail);
+      h.launch.args.push('--events-jsonl', path);
+      const r = await runCapture(h.launch);
+      assert.equal(r.exitCode, 0, r.stderr);
+      assert.equal(h.sink.count(), 1);
+      const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+      assert.equal(lines.shift(), prior);
+      const events = lines.map(line => JSON.parse(line));
+      assert.equal(events[0].type, 'turn_start');
+      assert.equal(events.at(-1).type, 'turn_end');
+    }
+  });
+}

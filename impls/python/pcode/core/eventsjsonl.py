@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -51,13 +52,22 @@ def create_events_jsonl_sink(
     if depth is None:
         depth = 0
 
+    prefix = ''
+    if os.path.isfile(file_path) and os.path.getsize(file_path):
+        with open(file_path, 'rb') as old:
+            old.seek(-1, os.SEEK_END)
+            if old.read(1) != b'\n':
+                prefix = '\n'
+
     def sink(ev: AgentEvent) -> None:
+        nonlocal prefix
         line = _event_to_dict(ev)
         line['ts'] = _now_iso()
         line['session_id'] = session_id
         line['depth'] = depth
         line['parent_call_id'] = parent_call_id
         with open(file_path, 'a', encoding='utf-8', newline='\n') as f:
-            f.write(json.dumps(line, ensure_ascii=False, separators=(',', ':')) + '\n')
+            f.write(prefix + json.dumps(line, ensure_ascii=False, separators=(',', ':')) + '\n')
+            prefix = ''
 
     return sink
