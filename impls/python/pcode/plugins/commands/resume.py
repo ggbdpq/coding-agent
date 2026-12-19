@@ -1,7 +1,6 @@
 """/resume：恢复历史会话。无编号=列最近 5 个；编号=加载并换新会话文件继续写。"""
 from __future__ import annotations
 
-import os
 from datetime import datetime
 
 from pcode.kernel.app import App
@@ -34,12 +33,8 @@ def _run(app: App, args: list[str]) -> CommandOutcome | None:
             print(yellow(f'编号无效（1-{len(sessions)}）'))
         return None
 
-    picked = sessions[n - 1]
-    loaded = [m for m in app.store.load(picked.file) if m.get('role') != 'system']
-    app.reset_messages()
-    app.messages.extend(loaded)
-    app.start_session({'resumedFrom': os.path.basename(picked.file)})
-    print(green(f'已恢复 {len(loaded)} 条消息，后续写入新会话文件。'))
+    count = app.resume_session(sessions[n - 1].file)
+    print(green(f'已恢复 {count} 条消息，后续写入新会话文件。'))
     return None
 
 

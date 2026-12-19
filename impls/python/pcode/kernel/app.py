@@ -80,6 +80,16 @@ class App:
         meta.update(extra or {})
         self.store.start(meta)
 
+    def resume_session(self, file: str) -> int:
+        """在新文件中保留恢复的历史和断尾占位，连续恢复也不会丢失配对。"""
+        loaded = [m for m in self.store.load(file) if m.get('role') != 'system']
+        self.start_session({'resumedFrom': os.path.basename(file)})
+        self.reset_messages()
+        self.messages.extend(loaded)
+        for message in loaded:
+            self.store.append(message)
+        return len(loaded)
+
     def reset_messages(self) -> None:
         """messages 换成全新 system 数组。"""
         self.messages = self._fresh_messages()

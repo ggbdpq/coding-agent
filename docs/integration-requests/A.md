@@ -25,3 +25,9 @@
   `has_tools=false`；配置解析 5 例含非法值报错）。SC-009 在本轮以 python 行逐条
   check 报告实际差异，不计入 PASS 宣称。
 - 主线程回复：（待填：接受 / 拒绝 / 改期，理由）
+
+## A-REQ-01（2026-12-19，Plan 拒绝事件）
+
+- `specs/agent-loop.md:35–40,80–82` 要求“不发 tool_call 事件”、只回拒写文本和零耗时结果。`impls/typescript/test/planmode.test.ts:88` 要求“拒绝结果仍需对应调用事件，界面与回放才能配对”。`specs/event.md:28` 是一般权限检查前的时机，Plan 拒绝早于该检查。
+- 最小反例为 /plan 后仅请求 write(a.txt)。两端初始打印 ⚙ write，磁盘未变。执行 `node --test --test-name-pattern=01 conformance/runtime.test.mjs` 对照原测试。SC-001 只核对回灌和字节，不能判定这项冲突。
+- 已裁决，按 R6 在 Plan 放行后才通知调用，Web 独立渲染零耗时结果。用户已授权主线程纠正旧的正向配对断言，改验仅 read 发调用、write 恰有一个拒绝结果且耗时为零。冻结期望未改。

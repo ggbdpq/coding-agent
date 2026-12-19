@@ -69,17 +69,15 @@ def _resume_latest_session(app: App) -> None:
     if not latest:
         print('没有可恢复的会话，从新会话开始。')
         return
-    loaded = [m for m in app.store.load(latest[0].file) if m.get('role') != 'system']
-    app.messages.extend(loaded)
-    app.start_session({'resumedFrom': os.path.basename(latest[0].file)})
-    print(f'已恢复最近会话（{len(loaded)} 条消息）。')
+    count = app.resume_session(latest[0].file)
+    print(f'已恢复最近会话（{count} 条消息）。')
 
 
 def _run_exec(app: App, task_args: list[str], events_jsonl_path: str | None = None) -> int:
     """无交互模式：单任务跑完一轮即退出。返回进程退出码（0=完成 / 1=出错）。"""
     if not app.yolo.value:
         print(
-            'exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）',
+            'exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）。请直接运行 pcode 进入交互模式，逐次确认操作。',
             file=sys.stderr,
         )
         return 1

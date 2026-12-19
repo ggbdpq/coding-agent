@@ -40,6 +40,11 @@ def _required_of(schema: dict[str, Any]) -> list[str]:
     return [x for x in required if isinstance(x, str)]
 
 
+def _reject_constant(value: str) -> None:
+    # json.loads 默认接受 NaN 和 ±Infinity，会让非法参数进入工具和 JSONL。
+    raise ValueError(f'非法 JSON 常量 {value}')
+
+
 def parse_tool_args(
     raw: str | None,
     schema: dict[str, Any],
@@ -55,8 +60,8 @@ def parse_tool_args(
     if finish_reason == 'length':
         return {'ok': False, 'kind': 'truncated_args', 'detail': '模型响应因 max_tokens 被截断，工具参数不完整'}
     try:
-        parsed = json.loads(raw if raw and raw.strip() != '' else '{}')
-    except json.JSONDecodeError as e:
+        parsed = json.loads(raw or '{}', parse_constant=_reject_constant)
+    except ValueError as e:
         return {'ok': False, 'kind': 'invalid_args', 'detail': f'参数不是合法 JSON（{e}）'}
     if not isinstance(parsed, dict):
         return {'ok': False, 'kind': 'invalid_args', 'detail': f'参数顶层必须是 JSON 对象，实际是 {_describe(parsed)}'}

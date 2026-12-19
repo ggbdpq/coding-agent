@@ -86,6 +86,8 @@ class _PlanModeMiddleware:
         plan_mode = getattr(deps.app, 'plan_mode', None)
         if plan_mode is not None and plan_mode.value and tool is not None and tool.needs_permission:
             return ToolOutcome(content=PLAN_MODE_DENY_TEXT, status='blocked', ms=0)
+        if deps.on_tool_call:
+            deps.on_tool_call(call.call['id'], call.name, call.args)
         return next_fn()
 
 
@@ -251,8 +253,6 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
                     deps.on_tool_error(call['id'], tool.name, parsed_result['kind'], parsed_result['detail'])
                 continue
             args: dict[str, Any] = parsed_result['args']
-            if deps.on_tool_call:
-                deps.on_tool_call(call['id'], tool.name, args)
             # WP1：Plan Mode / 权限检查经中间件洋葱（外→内），此处只按 ToolOutcome 归一落账
             parsed = ParsedToolCall(call=call, name=tool.name, args=args)
             if mw.wrap_tool_call is not None:
