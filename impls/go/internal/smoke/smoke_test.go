@@ -77,7 +77,14 @@ func TestMain(m *testing.M) {
 		code = 1
 	}
 
-	if err := os.RemoveAll(buildDir); err != nil {
+	// Windows 在子进程退出后偶尔短暂持有映像句柄。仅重试本次创建的临时构建目录。
+	cleanupErr := os.RemoveAll(buildDir)
+	deadline := time.Now().Add(3 * time.Second)
+	for runtime.GOOS == "windows" && os.IsPermission(cleanupErr) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		cleanupErr = os.RemoveAll(buildDir)
+	}
+	if err := cleanupErr; err != nil {
 		fmt.Fprintf(os.Stderr, "冒烟：清理编译目录失败：%v\n", err)
 
 		code = 1
@@ -619,7 +626,57 @@ func TestSmokeHExec(t *testing.T) {
 	}
 }
 
-// H 反例：exec 不带 --yolo 必须拒绝执行并以退出码 1 收尾（无交互环境无法逐次确认）。
+func TestSmokeEventLogAndContinue(t *testing.T) {
+	home := t.TempDir()
+	log := filepath.Join(home, "事件 日志.jsonl")
+	if err := os.WriteFile(log, []byte(`{"existing":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command(exePath, args...)
+		cmd.Env = append(filteredEnv(t), "GCODE_API_KEY=test-key", "GCODE_BASE_URL="+serverURL, "GCODE_MODEL=fake-model", "HOME="+home, "USERPROFILE="+home, "GCODE_KEYSTORE=off", "GCODE_DATA_DIR="+filepath.Join(home, "data"))
+		cmd.Dir = home
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("exec: %v %s", err, truncateOut(string(out)))
+		}
+	}
+	run("exec", "--approval", "never", "--events-jsonl", log, "第一次对话")
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for index, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var row map[string]any
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			if row["existing"] != true {
+				t.Fatal("错误覆盖旧日志")
+			}
+			continue
+		}
+		if row["depth"] != float64(0) || row["parent_call_id"] != nil || row["session_id"] == nil || row["ts"] == nil {
+			t.Fatalf("事件缺少字段 %+v", row)
+		}
+		types = append(types, fmt.Sprint(row["type"]))
+	}
+	if got := strings.Join(types, ","); got != "turn_start,user,text_delta,usage,turn_end" {
+		t.Fatal(got)
+	}
+	before := bodiesSnapshot()
+	run("exec", "--continue", "--yolo", "继续第二轮")
+	if !bodyContains(before, "第一次对话", "继续第二轮") {
+		t.Fatal("--continue 未恢复上一轮")
+	}
+	before = bodiesSnapshot()
+	run("exec", "--continue", "--yolo", "继续第三轮")
+	if !bodyContains(before, "第一次对话", "继续第二轮", "继续第三轮") {
+		t.Fatal("--continue 派生会话丢失原始历史")
+	}
+}
+
 func TestSmokeHExecRequiresYolo(t *testing.T) {
 	home := t.TempDir()
 	cmd := exec.Command(exePath, "exec", "跑一下冒烟测试")

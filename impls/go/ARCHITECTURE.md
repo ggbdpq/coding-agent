@@ -38,7 +38,7 @@ kernel  ←  core  ←  providers / plugins/*  ←  shell  ←  cmd/gcode
 
 ### 桌面服务
 
-- `cmd/gcode` 区分交互、exec 与 web。桌面以空工作区启动，再从 Go 自己的数据目录恢复。首次启动未填写任何模型字段时，`ready=false` 引导设置，部分缺失及损坏配置仍报告错误。Windows 上活动密钥和档案密钥通过当前用户 DPAPI 保护。
+- `cmd/gcode` 区分交互、exec 与 web。桌面以空工作区启动，再从 Go 自己的数据目录恢复。首次启动未填写任何模型字段时，`ready=false` 引导设置，部分缺失及损坏配置仍报告错误。Windows 上活动密钥和档案密钥通过当前用户 DPAPI 保护。详见[第三阶段复验](PHASE3-checks.md)。
 - `web.go` 检查回环 Host、Origin、随机路径令牌和 1 MiB 请求上限。订阅与 hello 快照共用锁。慢客户端断开后从完整快照重建。桌面通过 HTTP 操作，不能直接读会话文件。
 - `web_turn.go` 在返回受理前占用轮次，模型和工具在锁外运行。审批按请求 ID 等待。排队凭证绑定 sessionId、turnId 和输入 ID。最终快照解除 busy。预留切换和启动定时任务在同一把锁内检查。
 - `web_history.go` 保存模型消息、治理快照和活动流。按项目和会话检索，恢复时先原子发布新文件。审批和授权只在内存中有效。工作区切换后重新装配系统提示和文件变更日志。

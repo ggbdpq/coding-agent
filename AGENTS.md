@@ -15,7 +15,7 @@
    不动接线点）。
 2. 规范先于实现：实现与 `specs/` 冲突时写集成请求，不得自行改规范。
 3. 先写失败测试（反例优先），确认失败再实现；一个任务一个提交。
-4. 保持零依赖；不推送、不合并；不改 Go / Rust / C#（Tier 2 冻结，ADR-004）。
+4. 保持零依赖，不推送、不合并。Rust / C# 继续冻结。Go 的恢复同步范围见 ADR-007。
 5. 不编造数据；未执行的测试不得宣称通过；单配置更差就如实写更差。
 6. 收尾输出日报：完成任务 ID / 测试命令与结果 / 阻塞 / 集成请求 / 最不自信 3 点。
 
@@ -31,7 +31,9 @@
 | `specs/**`、`docs/adr/**`、`AGENTS.md` | 读 | 读 | 读 | **写** |
 | `impls/typescript/src/` 其余文件（agentloop、registry、main 等） | — | 读（接线需求走集成请求） | — | **写（第 0 / 4 阶段）** |
 | `conformance/` 其余、`.github/**`、`README.md`、`ARCHITECTURE.md`、`five-lang-sync.md` | — | — | — | **写（第 4 阶段）** |
-| `impls/go|rust|csharp/**` | — | — | — | 冻结，不改 |
+| `impls/go/**`、`impls/typescript/desktop-nsh/**` | — | — | — | NSH 第二阶段由主线程统筹内核、服务、桌面三部分和统一验收 |
+| Go 一致性适配、严格判定、桌面切换所需 TS 接口和契约测试 | — | — | — | 仅按 ADR-007，其他语言行为不变 |
+| `impls/rust/**`、`impls/csharp/**` | — | — | — | 冻结，不改 |
 | `docs/integration-requests/{A,B,C}.md` | 追加自己的 | 追加自己的 | 追加自己的 | 读并处理 |
 
 ## 提交规范

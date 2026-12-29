@@ -1,4 +1,20 @@
-# 同步清单（ADR-003：TS 参考实现先行 → ADR-004：分层后本清单 = Python 同步进度 + Tier 2 恢复清单）
+# 跨语言同步清单
+
+## 2026-12-29 Go 恢复同步
+
+[ADR-007](../adr/ADR-007-Go恢复同步.md) 仅解除 Go 的开发冻结。以下路径相对 `impls/go`。运行 `go test ./...` 和仓库根的 `node conformance/run.mjs all`，逐项核对 Go 行。完整复验和待确认项见[差异表](../../impls/go/PHASE2.md)。
+
+| 规则 | Go 落点 | 复验重点 |
+|---|---|---|
+| permission R2/R3b | internal/core/permission.go、shell/web_turn.go | scoped 按授权键匹配，复合命令、子调用与切换会话不能沿用宽授权 |
+| session-turn、event R8 | internal/core/session.go、turn.go、shell/web_history.go | 按消息写日志，最后一批调用按 ID 配对，崩溃恢复只补消息 |
+| agent-loop R9 | internal/core/middleware.go、agentloop.go | 计划模式、用户包装、最内层权限，模型前后回调 |
+| context | internal/core/middleware.go、compact.go | 轮前、模型调用前清理、压缩、裁剪，摘要含参数和工具输出 |
+| agent-loop R2 | internal/kernel/config.go、core/agentloop.go | GCODE_MAX_TOOL_ROUNDS 默认 40，先发 limit，强制总结仍经过 beforeModel |
+| event R10–R13 | cmd/gcode/events.go、main.go | exec --events-jsonl 事件文件与退出码 |
+| subagent | internal/core/subagent.go、plugins/tools/task.go | 默认关闭，SC-011A/B/C 验证隔离、预算、审批与取消 |
+
+## ADR-004 时的历史基线
 
 > 依据 04-测试与验收 §5：ADR-003 各 WP 合并时在此登记（规则编号、TS 提交、其他版状态）。
 > 场景级差异由 conformance 的 E 条目（ALLOW_DIFF）登记，规则级漂移登记在此。

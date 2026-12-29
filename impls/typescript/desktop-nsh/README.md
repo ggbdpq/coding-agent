@@ -53,9 +53,9 @@ nsh -V
 if ($?) { & .\.nsh\studio\Tcode\Tcode.exe }
 ```
 
-新包单独输出到 `.nsh/studio`，保留 `.nsh/phase3` 的实验产物。压测期间普通包与旧包共用单实例 ID。此时用 `.\package.ps1 -Isolated` 和 `.\test\package.ps1 -Isolated` 验收，产物在 `.nsh/studio-isolated`。该选项只分开应用实例和后端选择偏好。手动并行启动前，须为两端指定独立的数据目录。
+[第三阶段实验记录](PHASE3.md)对应历史包和旧探针坐标。新包单独输出到 `.nsh/studio`，保留 `.nsh/phase3` 的实验产物。压测期间普通包与旧包共用单实例 ID。此时用 `.\package.ps1 -Isolated` 和 `.\test\package.ps1 -Isolated` 验收，产物在 `.nsh/studio-isolated`。该选项只分开应用实例和后端选择偏好。手动并行启动前，须为两端指定独立的数据目录。
 
-回退可直接在顶栏选择 TypeScript。如果工作台不可用，关闭它后在本目录运行 `node ..\bin\tcode.js web`。旧版本未必支持新密钥，请优先在新版顶栏切回 TypeScript。无需复制、删除或合并数据。
+回退可直接在顶栏选择 TypeScript。如果工作台不可用，关闭它后在本目录运行 `node ..\bin\tcode.js web`。第一阶段和第二阶段原包分别保留在 `.nsh/out/Tcode.zip` 和 `.nsh/phase2/Tcode.zip`。旧版本未必支持新密钥，请优先在新版顶栏切回 TypeScript。无需复制、删除或合并数据。
 
 ## 离线验证与打包
 
@@ -66,7 +66,7 @@ $tsc = Get-Item -Path '../node_modules/.pnpm/@typescript+typescript-win32-x64@7.
 if ($tsc) { $env:NSH_TSC = $tsc.FullName }
 go build -C ../../go -o "$PWD/.nsh/gcode.exe" ./cmd/gcode
 $env:GIT_CEILING_DIRECTORIES = $env:TEMP
-node --test --test-concurrency=1 test/protocol.mjs test/stream.mjs test/switch.mjs test/prepare.mjs test/cli.mjs test/trajectory.mjs test/windows-backend.mjs test/visual/pixels.test.mjs
+node --test --test-concurrency=1 test/protocol.mjs test/stream.mjs test/switch.mjs test/prepare.mjs test/cli.mjs test/trajectory.mjs test/windows-backend.mjs test/visual/pixels.test.mjs bench/decision.test.mjs
 nsh check
 nsh test
 nsh test --target windows
@@ -77,12 +77,57 @@ node test/live.mjs --no-node
 node test/live.mjs --timeout
 .\package.ps1
 .\test\package.ps1
+$env:TCODE_BENCH_DIR = (Resolve-Path -LiteralPath .nsh/studio/Tcode).Path
+node --test bench/http-test.mjs
 ```
 
 - Node 测试使用独立临时项目、`TCODE_DATA_DIR`、`TCODE_KEYSTORE=off` 和回环假模型。覆盖裸快照、SSE 分包、旧序号、缺口、错误帧、断线恢复、重定向、写入失败、审批与队列、会话重启和进程回收。超时分支用 5 ms 注入时限测试，正常启动等待 15 秒。
 - `nsh test` 与 Windows 测试共享替身。真实窗口测试 `node test/live.mjs` 在临时目录预选空项目，调用 `nsh test --target windows`，由 NSH 启动真实 CLI。只有模型响应由本地服务器提供。与替身共用 [conversation](test/contract.ts)，再验证授权文件、会话文件、关窗取消和草稿隔离。
 - 打包时使用发行版预编译运行时，暂存 bin、src、package.json 和 gcode.exe，输出 `.nsh/studio/Tcode.zip`。包内无需源码检出、node_modules 或 NSH CLI。发行验证把 ZIP 解压到含中文和空格的独立路径，检查资源、偏好、无 Node 运行 Go 和三次关闭后的进程状态。
 - 自动化只使用测试数据。如需手工验收真实文件夹选择，在新 PowerShell 中把 `$env:TCODE_DATA_DIR` 设为新建的临时目录，运行 `.\run.ps1`。选项目 A，再次打开选择器后取消，确认仍为 A。重启后核对最近项目。
+
+## 第二阶段验收
+
+见 [Go 与 tcode 能力对比及日报](../../go/PHASE2.md)。以下保留第一阶段原始基线，旧包和旧数字仅供追溯。
+
+## 2026-12-29 第一阶段验收记录
+
+在分支 `codex/runtime-contracts`，HEAD `52ddbc17099d588e7747d16cc77728720de1a4e7` 上就地测试。开始时已有 60 个状态条目，包含 Python、TypeScript、测试增删与审计稿，均保留。Windows 10 x64 19045，Node 24.24.0，pnpm 12.6.0，NSH 0.11.1（9b9260c），Git 2.55.0.windows.4，Rust/Cargo 1.100.1。
+
+| 本目录检查 | 实测 |
+|---|---|
+| node --test | 6/6。实际文件允许后存在，拒绝与停止后不存在，迟到审批 404，旧队列归属 409，重启恢复用量和历史 |
+| nsh check | 无类型错误 |
+| nsh test | 无头 3/3 |
+| nsh test --target windows | Win32 窗口 3/3。1,000 条历史，50 次列表更新，上翻后输入、草稿保留和回到底部通过。该用例 10.1 秒，含测试驱动和等待，不代表帧耗时 |
+| node test/live.mjs | Win32 窗口 1/1。模型间隔 1.8 秒返回两段，结束前可见首段中文与 emoji，第二轮审批写入成功，切换会话恢复草稿 |
+| 开发宿主与便携包 | 开发宿主完整重载后 PID 更换，关闭后旧、新进程均退出。ZIP 迁移开关 3/3，65 个后端文件逐个 SHA256 一致 |
+
+父目录对照命令如下。UI 使用 Playwright 已安装的 Chromium 151.0.7922.34。测试前后均使用同一 Node、pnpm 和原有工作树内容。UI 和 smoke 修正运行环境后，前一组用不含 desktop-nsh 的临时副本复跑，后一组在工作区执行。
+
+```powershell
+Push-Location ..
+$env:CHROME_PATH = node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())"
+$env:TCODE_KEYSTORE = 'off'
+$env:TCODE_DATA_DIR = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))).FullName
+pnpm run check
+pnpm test
+pnpm run test:ui
+Remove-Item -LiteralPath Env:TCODE_DATA_DIR
+pnpm run smoke
+Pop-Location
+```
+
+| 父工程 | 基线 | 复测 |
+|---|---|---|
+| pnpm run check | 通过 | 通过 |
+| pnpm test | 404 项，386 过，16 失败，2 跳过 | 404 项，387 过，15 失败，2 跳过 |
+| pnpm run test:ui | 87/87 | 87/87 |
+| pnpm run smoke | 7/7 | 7/7 |
+
+`pnpm test` 已含 `test:web` 的 8 个测试文件。对照失败名称，未发现新增失败。共同失败涉及 worktree 重试、恢复新文件发布失败、非 Git 目录、模型配置命名保存及写盘失败、三项钥匙串、跨项目恢复失败（含 session 与 config 子项）、搜索上限和符号链接、技能创建、设置防符号链接与长期记忆。仅基线失败的「停止正在执行的命令后，同批后续写入工具不会执行」复测通过，未归因于本次改动。
+
+初跑 UI 缺 `chromium_headless_shell-1234`，浏览器启动失败后测试服务未退出，终止了这两次测试的子进程。改用上述 CHROME_PATH 后重测。初跑 smoke 强制共用一个数据目录，E1 等不到 tool_result，移除覆盖后由脚本为各场景分配独立 HOME。未改旧测试。Tauri 的 `cargo test --locked --offline --manifest-path desktop/src-tauri/Cargo.toml` 因缺少缓存的 `rfd` 报错 101。未完成验证的还有手动系统文件夹选择、实体输入法候选窗、不同 DPI 与长时间内存占用。输入法组合事件和按键已由 NSH 在 Win32 上驱动验证。缺 Inno Setup 6，仅有便携 ZIP 和 .iss，未生成安装器。
 
 ## 视觉复验
 
@@ -92,6 +137,6 @@ node test/live.mjs --timeout
 
 [Workbench.tsx](Workbench.tsx) 只消费 [RuntimeClient 与状态](runtime.ts)。[host.ts](host.ts) 和 [lifetime.ts](lifetime.ts) 管子进程，[tcode.ts](tcode.ts) 负责认证、协议、投影与重连。只有授权前缀下的回环 GET/POST 可用，拒绝重定向。新连接等待 hello，快照替换历史，流式文本按 32 ms 合并。断线只重连，写请求不自动重放。审批、工具、持久化及队列的最终决定在后端。分工参考 [Maka 的产品装配](https://github.com/apache/maka/tree/main/products/maka) 和 NSH 0.11.1 的 [CLI](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/cli.md)、[进程](https://github.com/longbridge/nsh/blob/v0.11.1/website/modules/standard-modules.md)、[网络](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/networking.md)、[测试](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/testing-and-trace.md)与[打包](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/packaging.md)。
 
-[switch.ts](switch.ts) 串行管理进程代次、空闲预留与回退。[tcode.ts](tcode.ts) 是两端共用的协议实现，按连接代次、会话与工具调用 ID 丢弃过期响应。
+第二阶段按 [ADR-007](../../../docs/adr/ADR-007-Go恢复同步.md) 恢复 Go 开发。[switch.ts](switch.ts) 串行管理进程代次、空闲预留与回退。[tcode.ts](tcode.ts) 是两端共用的协议实现，按连接代次、会话与工具调用 ID 丢弃过期响应。
 
 回退时先结束当前任务并关闭 NSH。使用原 CLI、Web 或 desktop/ 下的 Tauri 入口。无需更改父工程、迁移会话或清除用户数据。若需要对照两版，请为测试进程另设独立数据目录。

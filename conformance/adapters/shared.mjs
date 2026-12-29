@@ -301,7 +301,7 @@ export function runUntilMarker({ cmd, args, cwd, env, marker, timeoutMs = 60_000
  *   交互分支（如对无效答复的重复询问）。缺省无限等。
  * // ponytail: write 步固定 250ms 间隔、wait 步 100ms 轮询；若某版出现竞态再升级为逐版 prompt 标记
  */
-export function runScripted({ cmd, args, cwd, env, steps = [], timeoutMs = 60_000 }) {
+export function runScripted({ cmd, args, cwd, env, steps = [], interrupt, timeoutMs = 60_000 }) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd, env, shell: false });
     let stdout = "";
@@ -333,7 +333,8 @@ export function runScripted({ cmd, args, cwd, env, steps = [], timeoutMs = 60_00
       // signal 步：向进程发 OS 信号（管道 stdin 下 ^C 字节不会触发 readline 的
       // SIGINT 模拟，取消级联场景用真信号驱动）
       if (step.signal !== undefined) {
-        child.kill(step.signal);
+        if (interrupt && step.signal === "SIGINT") interrupt(child);
+        else child.kill(step.signal);
         setTimeout(() => runStep(i + 1), 250);
         return;
       }

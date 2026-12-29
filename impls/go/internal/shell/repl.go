@@ -25,35 +25,68 @@ func Repl() *kernel.ShellDef {
 }
 
 func startRepl(app *kernel.App) error {
-	reader := bufio.NewReader(os.Stdin)
+	// 一个读取器同时服务主提示符和审批。管道里的 Ctrl+C 与控制台中断都取消在途轮次。
+	lines := make(chan string)
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	defer signal.Stop(interrupt)
+	go func() {
+		defer close(lines)
+		reader := bufio.NewReader(os.Stdin)
+		for {
+			line, err := reader.ReadString('\n')
+			if strings.TrimRight(line, "\r\n") == "\x03" {
+				interrupt <- os.Interrupt
+			} else if len(line) > 0 {
+				lines <- line
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 
 	// 权限 UI 适配：把"打印预览 + 问 y/n/a"接进统一闸门；stdin 关闭视作拒绝
-	gate := core.NewPermissionGate(core.PermissionIOFunc(func(req core.PermissionRequest) core.PermissionDecision {
+	ask := func(ctx context.Context, req core.PermissionRequest) core.PermissionDecision {
 		fmt.Printf("\n%s\n%s\n", kernel.Yellow(fmt.Sprintf("── %s 请求执行 ──", req.Tool)), kernel.Dim(req.Preview))
 
 		for {
-			fmt.Print(kernel.Bold("允许? [y=允许 / n=拒绝 / a=本会话全部允许] "))
-
-			line, err := reader.ReadString('\n')
+			options := "y=允许 / n=拒绝"
+			if !req.Once {
+				options += " / a=本会话全部允许"
+				if req.GrantKey != "" {
+					options += " / s=" + req.GrantLabel
+				}
+			}
+			fmt.Print(kernel.Bold("允许? [" + options + "] "))
+			var line string
+			select {
+			case <-ctx.Done():
+				return core.DecisionDeny
+			case line = <-lines:
+			}
 
 			ans := strings.ToLower(strings.TrimSpace(line))
 			switch ans {
 			case "y":
 				return core.DecisionAllow
+			case "s":
+				if !req.Once && req.GrantKey != "" {
+					return core.DecisionScoped
+				}
 			case "a":
+				if req.Once {
+					continue
+				}
 				fmt.Println(kernel.Yellow("本会话后续操作不再逐次确认（可用 /yolo 切回）。"))
 				return core.DecisionAlways
 			case "n", "":
 				return core.DecisionDeny
 			}
 
-			fmt.Println(kernel.Dim("请回答 y / n / a"))
-
-			if err != nil {
-				return core.DecisionDeny
-			}
+			fmt.Println(kernel.Dim("请回答 " + options))
 		}
-	}), app.Yolo)
+	}
 
 	// 横幅：版本/模型/cwd/yolo
 	banner := []string{
@@ -70,11 +103,17 @@ func startRepl(app *kernel.App) error {
 	for {
 		fmt.Print(kernel.Cyan("gcode❯ "))
 
-		line, err := reader.ReadString('\n')
+		var line string
+		var ok bool
+		select {
+		case <-interrupt:
+			return nil
+		case line, ok = <-lines:
+		}
 
 		line = strings.TrimSpace(line)
 		if line == "" {
-			if err != nil {
+			if !ok {
 				break // stdin 关闭
 			}
 
@@ -110,30 +149,24 @@ func startRepl(app *kernel.App) error {
 			continue
 		}
 
-		turnCtx, stopTurn := signal.NotifyContext(context.Background(), os.Interrupt)
-		// 第一次 Ctrl+C 取消 turnCtx；NotifyContext 收到信号后自动注销，
-		// 这里再挂一层监听器：第二次 Ctrl+C = 强制退出（先给提示）。
+		turnCtx, stopTurn := context.WithCancel(context.Background())
 		turnDone := make(chan struct{})
-
 		go func() {
 			select {
-			case <-turnCtx.Done():
-				secondCtx, secondStop := signal.NotifyContext(context.Background(), os.Interrupt)
-				defer secondStop()
-
-				select {
-				case <-secondCtx.Done():
-					fmt.Println("\n（再次 Ctrl+C，强制退出）")
-					os.Exit(130)
-				case <-turnDone:
-				}
+			case <-interrupt:
+				stopTurn()
+			case <-turnDone:
+				return
+			}
+			select {
+			case <-interrupt:
+				os.Exit(130)
 			case <-turnDone:
 			}
 		}()
-
 		turnErr := core.RunUserTurn(turnCtx, app, line, core.TurnHooks{
-			Check: gate,
-			Emit:  renderEvent,
+			Ask:  ask,
+			Emit: renderEvent,
 		})
 
 		close(turnDone)

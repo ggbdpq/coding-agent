@@ -3,9 +3,9 @@
 // ALLOW_DIFF 仅当差异条目全部携带 policy E 条目引用；allowPolicy 由 runner 显式传入
 // （过渡期宽容只存在于 runner/policy 层，场景源与归一化层不做隐式宽容）。
 
-// E9 收窄裁决见 C-REQ-09。共享能力两端均须通过，子任务仅 TS 实现。
+// E9 收窄裁决见 C-REQ-09。Go 全场景严格判定，保留其余端原有策略。
 export function e9Allow(scenarioId, runtime) {
-  const frozen = ["go", "rust", "csharp"].includes(runtime);
+  const frozen = ["rust", "csharp"].includes(runtime);
   if ((frozen || runtime === "python") && ["SC-011A", "SC-011B", "SC-011C"].includes(scenarioId))
     return "E9（ADR-005 子智能体草案，仅 TS 实现）";
   if (frozen && ["SC-005", "SC-006", "SC-007", "SC-008A", "SC-008B", "SC-009", "SC-010"].includes(scenarioId))

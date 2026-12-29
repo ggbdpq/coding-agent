@@ -14,13 +14,12 @@
 - `impls/` 是同一规范的多语言表达，**分层实现**（[ADR-004](docs/adr/ADR-004-实现分层.md)）：
   **TypeScript（tcode）与 Python（pcode）是一等实现（Tier 1）**，对齐 ADR-003 能力线
   （每次模型调用前的上下文治理、非法/截断参数识别、四态权限、轮次上限事件、
-  逐条落盘 + 断尾修复、`--events-jsonl` 事件导出）；**Go / Rust / C# 冻结在
-  v0.5 能力线（Tier 2）**——冻结可逆，恢复同步按
-  [five-lang-sync.md](docs/arch-refactor/five-lang-sync.md) 清单执行。
-  子智能体（`task` 工具）本轮仅在 TS 实现（[ADR-005](docs/adr/ADR-005-子智能体语义.md)）。
+  逐条落盘 + 断尾修复、`--events-jsonl` 事件导出）。[ADR-007](docs/adr/ADR-007-Go恢复同步.md)
+  恢复 Go 开发，暂留 Tier 2，Rust / C# 继续冻结。TS 与 Go 支持默认关闭的子智能体。
+  见[同步清单](docs/arch-refactor/five-lang-sync.md)和[验收差异表](impls/go/PHASE2.md)。
+- [Windows NSH 工作台](impls/typescript/desktop-nsh/README.md)可在同一窗口切换 TypeScript 和 Go，分别保存项目配置、会话与用量。
 - `conformance/` 是规范的机器执行面：同一 scenario 驱动五个 runtime，归一化后跨版比对，
-  输出 PASS / ALLOW_DIFF / DRIFT。Tier 1 跑全部场景；Tier 2 的非冻结场景差异按
-  E9 过渡政策登记 ALLOW_DIFF，不允许静默跳过。
+  输出 PASS / ALLOW_DIFF / DRIFT。Go 全部场景均按严格规则判定，其余实现沿用原 E9 策略。
 - `evals/` 是效果评测框架（[ADR-006](docs/adr/ADR-006-评测协议.md)）：30 个合成代码
   任务 × 指标（成功率/轮次/Token/成本/P95）× 消融矩阵（E1–E4 离线版已实现；
   E5/E6 随真实模型阶段接入），离线先行、真实模型运行前估算费用；报告入
@@ -55,7 +54,7 @@ Executable Conformance (conformance/)
 （SC-001、SC-002A/B/C/D、SC-004A～SC-010——后八者于 2026-10-25 以 TS 与 Python
 双实现红操演练转红后冻结，记录见
 [conformance-lessons.md](docs/conformance-lessons.md)「I5 红操记录」）；
-SC-011A/B/C（子智能体隔离/权限不升级/取消级联）draft、仅 TS 可达：
+SC-011A/B/C（子智能体隔离/权限不升级/取消级联）为 draft，TS 与 Go 可达。
 
 | Scenario | 边界 | 断言要点 |
 | --- | --- | --- |
@@ -137,7 +136,7 @@ coding-agent/
   normal|never。
 - 配置目录各自独立（~/.tcode 等）；会话 JSONL schema 五版通用。
 - 修 bug 请对照笔记查其余版本的对应模块——Tier 1 一份修、TS/Python 两版同步
-  （conformance 会替你盯住）；Tier 2 冻结，恢复同步按 five-lang-sync.md 清单排期。
+  （conformance 会替你盯住）。Go 按 ADR-007 恢复同步，Rust / C# 仍冻结，见 five-lang-sync.md。
 
 ## Subagent（TS 实现，draft）
 

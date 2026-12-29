@@ -10,6 +10,7 @@ import (
 	"gcode/internal/kernel"
 	"gcode/internal/plugins"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 )
@@ -20,6 +21,8 @@ const usage = `gcode —— 极简本地优先 coding agent
 
   exec "任务"  无交互执行单个任务后退出（CI/脚本用；必须配合 --yolo）
   web          启动本地 HTTP 和 SSE 服务（桌面客户端使用 --desktop）
+  --events-jsonl <path>  exec 模式追加写入事件日志
+  --approval normal|never  覆盖配置文件中的审批策略
   --continue   启动时恢复最近一次会话
   --yolo       跳过写文件/执行命令的逐次确认（会话内可用 /yolo 切换）
   --help       显示本帮助
@@ -44,9 +47,25 @@ func main() {
 	var rest []string
 
 	var yolo, cont, desktop bool
-
-	for _, a := range args {
+	var approval, events string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
+		case "--approval", "--events-jsonl":
+			i++
+			if i >= len(args) || strings.HasPrefix(args[i], "--") || args[i] == "" {
+				fmt.Fprintln(os.Stderr, a+" 缺少值")
+				os.Exit(1)
+			}
+			if a == "--approval" {
+				approval = args[i]
+				if approval != "normal" && approval != "never" {
+					fmt.Fprintln(os.Stderr, "--approval 只支持 normal 或 never")
+					os.Exit(1)
+				}
+			} else {
+				events = args[i]
+			}
 		case "--desktop":
 			desktop = true
 		case "--yolo":
@@ -70,13 +89,13 @@ func main() {
 		fmt.Printf("提示：忽略多余参数：%s\n", strings.Join(rest, " "))
 	}
 
-	if err := run(shellName, rest, yolo, cont, desktop); err != nil {
+	if err := run(shellName, rest, yolo, cont, desktop, approval, events); err != nil {
 		fmt.Fprintf(os.Stderr, "启动失败：%s\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(shellName string, task []string, yolo, cont, desktop bool) error {
+func run(shellName string, task []string, yolo, cont, desktop bool, approval, events string) error {
 	var config *kernel.Config
 	var err error
 	if shellName == "web" {
@@ -88,6 +107,18 @@ func run(shellName string, task []string, yolo, cont, desktop bool) error {
 		return err
 	}
 
+	if approval != "" {
+		config.Approval = approval
+	}
+	yolo = yolo || config.Approval == "never"
+	if shellName == "exec" {
+		if !yolo {
+			return fmt.Errorf("exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）")
+		}
+		if strings.TrimSpace(strings.Join(task, " ")) == "" {
+			return fmt.Errorf("exec 需要任务描述")
+		}
+	}
 	store, err := core.NewSessionStore(filepath.Join(config.GocodeDir, "sessions"))
 	if err != nil {
 		return err
@@ -97,7 +128,7 @@ func run(shellName string, task []string, yolo, cont, desktop bool) error {
 
 	app, err := kernel.CreateApp(config, registry, kernel.AppOptions{
 		// 审批策略 never 与 --yolo 等价（R4）
-		Yolo: yolo || config.Approval == "never",
+		Yolo: yolo,
 		FreshMessages: func() []kernel.ChatMessage {
 			cwd, err := os.Getwd()
 			if err != nil {
@@ -120,8 +151,7 @@ func run(shellName string, task []string, yolo, cont, desktop bool) error {
 	}
 
 	if shellName == "exec" {
-		runExec(app, task) // 出错自行以退出码 1 收尾
-		return nil
+		return runExec(app, task, events, store.CurrentID())
 	}
 
 	shell := registry.Shell(shellName)
@@ -151,26 +181,31 @@ func resumeLatest(app *kernel.App) {
 
 	app.Messages = append(app.Messages, loaded...)
 	app.StartSession(map[string]any{"resumedFrom": filepath.Base(latest[0].File)})
+	for _, m := range loaded {
+		app.Store.Append(m)
+	}
 	fmt.Printf("已恢复最近会话（%d 条消息）。\n", len(loaded))
 }
 
 // runExec 无交互执行单个任务：事件渲染为纯文本行，任务完成后退出码 0、出错 1。
 // exec 已强制 --yolo，无需交互闸门。
-func runExec(app *kernel.App, rest []string) {
-	if !app.Yolo.Value {
-		fmt.Fprintln(os.Stderr, "错误：exec 模式必须配合 --yolo（无交互环境无法逐次确认写操作）")
-		os.Exit(1)
-	}
-
+func runExec(app *kernel.App, rest []string, events, sessionID string) error {
 	task := core.ExpandAtRefs(strings.Join(rest, " "), core.ReadCapped)
-	if strings.TrimSpace(task) == "" {
-		fmt.Fprintln(os.Stderr, `错误：exec 需要任务描述：gcode exec "任务"`)
-		os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	var log *eventLog
+	if events != "" {
+		var err error
+		log, err = openLog(events, sessionID)
+		if err != nil {
+			return err
+		}
+		defer log.file.Close()
 	}
-
-	failed := false
-	err := core.RunUserTurn(context.Background(), app, task, core.TurnHooks{
+	err := core.RunUserTurn(ctx, app, task, core.TurnHooks{
+		EmitChild: log.append,
 		Emit: func(ev kernel.AgentEvent) {
+			log.append(ev)
 			switch ev.Type {
 			case kernel.EvTextDelta:
 				fmt.Print(ev.Delta)
@@ -182,8 +217,6 @@ func runExec(app *kernel.App, rest []string) {
 			case kernel.EvTurnEnd:
 				if ev.Reason != kernel.TurnCompleted {
 					fmt.Fprintf(os.Stderr, "\n[turn:%s]%s\n", ev.Reason, ev.Error)
-
-					failed = true
 				}
 			}
 		},
@@ -192,12 +225,10 @@ func runExec(app *kernel.App, rest []string) {
 	fmt.Println()
 
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误：%s\n", err)
-
-		failed = true
+		return err
 	}
-
-	if failed {
-		os.Exit(1)
+	if log != nil {
+		return log.err
 	}
+	return nil
 }

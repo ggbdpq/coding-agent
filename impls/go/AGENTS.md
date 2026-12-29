@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-gcode：coding-agent 规格的 Go 实现——终端 REPL coding agent，Go 标准库零第三方依赖（`go.mod` 无 require），自研 agent loop、SSE 解析、工具执行、权限闸门与会话持久化。包结构按五层组织：`cmd/gcode` 装配，`internal/` 下 kernel（插件注册表/App）← core（agentloop/turn/compact/trim/session/permission）← providers 与 plugins（tools/commands，`internal/plugins/plugins.go` 是唯一显式清单）← shell（repl）← cmd；依赖只能向左/向下，违反即打回，架构与依赖方向见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+gcode 是 coding-agent 规格的 Go 实现，提供终端 REPL、exec 和桌面 HTTP/SSE 服务。按 [ADR-007](../../docs/adr/ADR-007-Go恢复同步.md) 恢复开发，保持 Go 标准库零第三方依赖。`cmd/gcode` 负责装配，`internal/plugins/plugins.go` 是唯一显式插件清单。五层依赖方向见 [ARCHITECTURE.md](ARCHITECTURE.md)。双端验收与当前差异见 [PHASE2.md](PHASE2.md)。
 
 ## 常用命令
 
