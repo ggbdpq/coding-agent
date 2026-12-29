@@ -29,6 +29,10 @@ class EstimateTokensTest(unittest.TestCase):
 
 
 class TrimContextTest(unittest.TestCase):
+    def test_短输出不裁(self) -> None:
+        messages = [m for i in range(15) for m in exchange(i, 2)]
+        self.assertEqual(trim_context(messages, 1).trimmed, 0)
+
     def test_不超限时不裁任何内容(self) -> None:
         messages: list[ChatMessage] = [{'role': 'system', 'content': 'sys'}, *exchange(0, 100)]
         self.assertEqual(trim_context(messages, 2**63 - 1).trimmed, 0)

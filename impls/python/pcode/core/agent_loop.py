@@ -286,6 +286,8 @@ def run_turn(messages: list[ChatMessage], deps: TurnDeps) -> None:
     message = deps.provider.chat(
         messages, ChatOptions(on_text=deps.on_text, on_usage=deps.on_usage)
     )['message']
+    if message.get('tool_calls'):
+        message = {'role': 'assistant', 'content': message.get('content') or '（已达到轮次上限，未执行额外工具请求）'}
     push(message)
 
 

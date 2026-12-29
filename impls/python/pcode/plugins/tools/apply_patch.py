@@ -63,7 +63,10 @@ def _run(args: dict[str, Any]) -> str:
         if 'replace_all' in e and not isinstance(e['replace_all'], bool):
             errors.append(f'#{i}：replace_all 必须是布尔值')
             continue
-        new_string = str(e.get('new_string') or '')
+        new_string = e.get('new_string')
+        if not isinstance(new_string, str):
+            errors.append(f'#{i}：new_string 必须是字符串')
+            continue
         replace_all = e.get('replace_all') is True
         if not file or not old_string:
             errors.append(f'#{i}：缺少 file_path 或 old_string')

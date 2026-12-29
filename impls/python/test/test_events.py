@@ -130,8 +130,17 @@ class InterruptPathTest(unittest.TestCase):
     def test_工具执行中中断_断尾补占位再落盘发turn_end_aborted上抛(self) -> None:
         store = _FakeStore()
 
+        class _TwoCalls:
+            def chat(self, messages: list[ChatMessage], opts: Any = None) -> CompletionResult:
+                message = _tool_call_message()
+                message['tool_calls'].insert(0, {'id': 'done', 'type': 'function',
+                    'function': {'name': 'fake', 'arguments': '{"first":true}'}})
+                return {'message': message}
+
         class _InterruptInTool:
             def run(self, args: dict[str, Any]) -> str:
+                if args.get('first'):
+                    return 'ok'
                 raise KeyboardInterrupt()
 
         tool = define_plugin(
@@ -144,7 +153,7 @@ class InterruptPathTest(unittest.TestCase):
                 run=_InterruptInTool().run,
             )
         )
-        app = fake_app(_ToolThenTextClient())
+        app = fake_app(_TwoCalls())
         app.registry = Registry().register(tool)
         app.store = store
         events: list[AgentEvent] = []
@@ -152,7 +161,8 @@ class InterruptPathTest(unittest.TestCase):
             run_user_turn(app, '做事', TurnHooks(emit=events.append))
 
         # "有工具调用、无回应"的断尾被补占位，消息序列对 API 合法
-        self.assertEqual([m['role'] for m in app.messages], ['user', 'assistant', 'tool'])
+        self.assertEqual([m['role'] for m in app.messages], ['user', 'assistant', 'tool', 'tool'])
+        self.assertEqual(app.messages[-2]['content'], 'ok')
         self.assertEqual(app.messages[-1]['content'], '（用户中止，未执行）')
         self.assertEqual(app.messages[-1]['tool_call_id'], 'c1')
         self.assertGreaterEqual(len(store.appended), 3)
@@ -161,22 +171,24 @@ class InterruptPathTest(unittest.TestCase):
         self.assertEqual(end.reason, 'aborted')
 
     def test_普通错误同样断尾修复落盘且发turn_end_error(self) -> None:
-        class _Broken:
-            def chat(self, messages: list[ChatMessage], opts: Any = None) -> CompletionResult:
-                raise RuntimeError('网络炸了')
+        for error in (RuntimeError, TimeoutError, ValueError, KeyboardInterrupt):
+            class _Broken:
+                def chat(self, messages: list[ChatMessage], opts: Any = None) -> CompletionResult:
+                    raise error('网络炸了')
 
-        store = _FakeStore()
-        app = fake_app(_Broken(), store)
-        events: list[AgentEvent] = []
-        with self.assertRaisesRegex(RuntimeError, '网络炸了'):
-            run_user_turn(app, '做事', TurnHooks(emit=events.append))
-
-        self.assertEqual([m['role'] for m in app.messages], ['user'])
-        self.assertEqual(len(store.appended), 1, '异常路径仍要落盘已入列的消息')
-        self.assertEqual([e.type for e in events], ['turn_start', 'user', 'turn_end'])
-        end = events[-1]
-        self.assertEqual(end.reason, 'error')
-        self.assertEqual(end.error, '网络炸了')
+            store = _FakeStore()
+            app = fake_app(_Broken(), store)
+            events: list[AgentEvent] = []
+            with self.subTest(error=error), self.assertRaisesRegex(error, '网络炸了'):
+                run_user_turn(app, '做事', TurnHooks(emit=events.append))
+            self.assertEqual([m['role'] for m in app.messages], ['user'])
+            self.assertEqual(store.appended, app.messages)
+            self.assertEqual([e.type for e in events], ['turn_start', 'user', 'turn_end'])
+            if error is KeyboardInterrupt:
+                self.assertEqual(events[-1].reason, 'aborted')
+            else:
+                self.assertEqual(events[-1].reason, 'error')
+                self.assertEqual(events[-1].error, '网络炸了')
 
 
 if __name__ == '__main__':

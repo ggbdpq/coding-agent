@@ -18,12 +18,11 @@ class SkillIndexErrorContractTest(unittest.TestCase):
 
     def test_权限错误stderr警告并跳过_不静默不崩溃(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            stderr = io.StringIO()
-            with mock.patch('os.listdir', side_effect=PermissionError('拒绝访问')):
-                with mock.patch('sys.stderr', stderr):
-                    result = skill_index([tmp])
-        self.assertIsNone(result, '不可读目录应被跳过')
-        self.assertIn('跳过不可读目录', stderr.getvalue(), '必须 stderr 警告，不允许静默')
+            for error in (PermissionError, NotADirectoryError, OSError):
+                stderr = io.StringIO()
+                with mock.patch('os.listdir', side_effect=error('拒绝访问')), mock.patch('sys.stderr', stderr):
+                    self.assertIsNone(skill_index([tmp]))
+                self.assertEqual(stderr.getvalue().count('跳过不可读目录'), 1)
 
 
 if __name__ == '__main__':

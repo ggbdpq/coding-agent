@@ -51,6 +51,7 @@ class AnthropicUsageTest(unittest.TestCase):
             self.assertEqual(result['finish_reason'], 'stop')
         finally:
             server.shutdown()
+            server.server_close()
 
 
 if __name__ == '__main__':

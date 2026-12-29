@@ -26,6 +26,27 @@ class ApplyPatchTest(unittest.TestCase):
             f.write('hello\n')
         return a, b
 
+    def test_重复目标任意位置均不落盘(self) -> None:
+        a, b = self._make_files()
+        first = dict(file_path=a, old_string='alpha', new_string='A')
+        other = dict(file_path=b, old_string='hello', new_string='B')
+        for prefix in ('', './', 'folder/../', './folder/.././'):
+            alias = os.path.join(os.path.dirname(a), prefix + 'a.txt')
+            last = dict(file_path=alias, old_string='beta', new_string='C')
+            for edits in ([first, other, last], [last, first, other], [other, last, first]):
+                self.assertIn('同一文件', plugin.run({'edits': edits}))
+                self.assertEqual((_read(a), _read(b)), ('alpha\nbeta\n', 'hello\n'))
+
+    def test_任意位置缺失替换值都不落盘(self) -> None:
+        a, b = self._make_files()
+        for bad in [None, False, 0, [], {}]:
+            for i in range(2):
+                edits = [dict(file_path=a, old_string='alpha', new_string='A'),
+                         dict(file_path=b, old_string='hello', new_string='B')]
+                edits[i]['new_string'] = bad
+                self.assertIn('错误', plugin.run({'edits': edits}))
+                self.assertEqual((_read(a), _read(b)), ('alpha\nbeta\n', 'hello\n'))
+
     def test_全部预验通过_多文件一次应用(self) -> None:
         a, b = self._make_files()
         result = plugin.run(

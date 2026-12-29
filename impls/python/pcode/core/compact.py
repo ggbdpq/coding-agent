@@ -186,7 +186,7 @@ def request_summary(
         ]
     )
     summary = (result.get('message') or {}).get('content') or ''
-    if not summary:
+    if not summary or not summary.strip():
         raise ValueError('模型返回了空摘要')
     return summary
 

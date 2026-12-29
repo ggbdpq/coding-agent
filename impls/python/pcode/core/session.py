@@ -12,7 +12,7 @@ import string
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from pcode.core.repair import repair_dangling_tool_calls
 from pcode.kernel.app import SessionSummary
@@ -34,7 +34,7 @@ class SessionStore:
 
     def _is_inside_dir(self, target: str) -> bool:
         """目录边界校验：目标必须是本目录本身或本目录的直接/间接子路径。"""
-        return target == self._root or target.startswith(self._root + os.sep)
+        return Path(target).is_relative_to(self._root)
 
     def start(self, meta: dict[str, Any] | None = None) -> None:
         """开新会话文件并写入元信息行。"""
@@ -69,19 +69,16 @@ class SessionStore:
             pass
 
     def checkpoint(self, messages: list[ChatMessage]) -> None:
-        """治理改写快照：只追加快照行，不重写原历史；失败静默（让治理保留原上下文）。"""
+        """治理改写快照：只追加快照行，不重写原历史；失败抛出以保留原上下文。"""
         if self._file_path is None:
             return
-        try:
-            line = json.dumps(
-                {'type': 'context_checkpoint', 'messages': list(messages)},
-                ensure_ascii=False,
-                separators=(',', ':'),
-            )
-            with open(self._file_path, 'a', encoding='utf-8', newline='\n') as f:
-                f.write(line + '\n')
-        except Exception:
-            pass
+        line = json.dumps(
+            {'type': 'context_checkpoint', 'messages': list(messages)},
+            ensure_ascii=False,
+            separators=(',', ':'),
+        )
+        with open(self._file_path, 'a', encoding='utf-8', newline='\n') as f:
+            f.write(line + '\n')
 
     def list_recent(self, n: int) -> list[SessionSummary]:
         """最近 n 个会话（排除当前文件），按修改时间倒序。"""
@@ -90,11 +87,11 @@ class SessionStore:
             if not name.endswith('.jsonl'):
                 continue
             file = str(Path(self._root, name).resolve())
-            if not self._is_inside_dir(file) or file == self._file_path:
+            if not self._is_inside_dir(file) or file == self._file_path or not os.path.isfile(file):
                 continue
             entries.append(SessionSummary(file=file, mtime=os.stat(file).st_mtime, label=''))
         entries.sort(key=lambda e: e.mtime, reverse=True)
-        entries = entries[:n]
+        entries = entries[:max(0, n)]
         for entry in entries:
             entry.label = self._read_label(entry.file)
         return entries
@@ -105,25 +102,10 @@ class SessionStore:
         WP6/R7：历史文件可能以悬空 tool_calls 断尾（进程被杀），加载即补占位，
         与轮内中断共用同一个修复函数；占位只在内存，下一次自然 append 时随消息流落盘。
         """
-        resolved = str(Path(file).resolve())
-        if not self._is_inside_dir(resolved):
-            return []
-        try:
-            with open(resolved, encoding='utf-8') as f:
-                lines = f.read().split('\n')
-        except OSError:
-            return []
         messages: list[ChatMessage] = []
-        for line in lines:
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # 跳过坏行
+        for obj in self._records(file):
             if (
-                isinstance(obj, dict)
-                and obj.get('type') == 'context_checkpoint'
+                obj.get('type') == 'context_checkpoint'
                 and isinstance(obj.get('messages'), list)
                 and obj['messages']
                 and all(
@@ -135,36 +117,36 @@ class SessionStore:
                 messages = list(obj['messages'])
                 continue
             if (
-                isinstance(obj, dict)
-                and obj.get('type') == 'message'
+                obj.get('type') == 'message'
                 and isinstance(obj.get('message'), dict)
+                and isinstance(obj['message'].get('role'), str)
             ):
                 messages.append(obj['message'])
         for m in repair_dangling_tool_calls(messages):
             messages.append(m)
         return messages
 
-    def _read_label(self, file: str) -> str:
-        if not self._is_inside_dir(file):
-            return _LABEL_FALLBACK
+    def _records(self, file: str) -> Iterator[dict[str, Any]]:
+        resolved = str(Path(file).resolve())
+        if not self._is_inside_dir(resolved):
+            return
         try:
-            with open(file, encoding='utf-8') as f:
-                lines = f.read().split('\n')
+            with open(resolved, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(obj, dict):
+                        yield obj
         except OSError:
-            return _LABEL_FALLBACK
-        for line in lines:
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # 跳过坏行
-            if not isinstance(obj, dict) or obj.get('type') != 'message':
-                continue
+            return
+
+    def _read_label(self, file: str) -> str:
+        for obj in self._records(file):
             message = obj.get('message')
-            if isinstance(message, dict) and message.get('role') == 'user':
+            if obj.get('type') == 'message' and isinstance(message, dict) and message.get('role') == 'user':
                 content = message.get('content')
-                text = ' '.join((content or '').split())
-                if text:
-                    return text[:60] or '(空输入)'
+                if isinstance(content, str) and content.strip():
+                    return ' '.join(content.split())[:60]
         return _LABEL_FALLBACK

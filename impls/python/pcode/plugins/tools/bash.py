@@ -25,8 +25,8 @@ _CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 _UNSCOPED_FIRST_WORDS = frozenset(
     {'bash', 'sh', 'zsh', 'fish', 'env', 'xargs', 'sudo', 'eval', 'exec', 'nohup', 'time'}
 )
-# 复合结构记号：; | ` > < 换行、&&、$(
-_COMPOUND_PATTERN = re.compile(r'[;|`><\n]|&&|\$\(')
+# 复合结构记号：; | ` > < 换行、&、$(
+_COMPOUND_PATTERN = re.compile(r'[;|`><&\r\n]|\$\(')
 
 
 def grant_key(args: dict[str, Any]) -> str | None:

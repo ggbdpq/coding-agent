@@ -108,7 +108,7 @@ def load_config() -> Config:
         raw_dirs = []
     raw_dirs = [d for d in raw_dirs if isinstance(d, str)]
     env_dirs = os.environ.get('PCODE_ALLOW_WRITE')
-    if env_dirs and not raw_dirs:
+    if env_dirs and 'allowWriteDirs' not in file_config:
         raw_dirs = env_dirs.split(os.pathsep)
     allow_write_dirs = [str(Path(d).resolve()) for d in raw_dirs if d and d.strip()]
 

@@ -20,30 +20,37 @@ class TrimResult:
     trimmed: int
 
 
-def estimate_tokens(messages: list[ChatMessage]) -> int:
-    """粗估 token：按 3 字符 ≈ 1 token 折中（英文约 4 字符/词、中文更密），另计每条固定开销。"""
+def _count_chars(messages: list[ChatMessage]) -> int:
     chars = 0
     for m in messages:
         content = m.get('content')
         chars += (len(content) if content else 0) + 8
         for tc in m.get('tool_calls') or []:
             chars += len(tc['function']['name']) + len(tc['function']['arguments']) + 8
-    return (chars + 2) // 3
+    return chars
+
+
+def estimate_tokens(messages: list[ChatMessage]) -> int:
+    """粗估 token：按 3 字符 ≈ 1 token 折中（英文约 4 字符/词、中文更密），另计每条固定开销。"""
+    return (_count_chars(messages) + 2) // 3
 
 
 def trim_context(messages: list[ChatMessage], limit: int) -> TrimResult:
     """就地裁剪，返回被裁的消息条数；保留最近 KEEP_RECENT_TOOLS 条工具输出，裁完仍超限就到顶。"""
-    if estimate_tokens(messages) <= limit:
+    chars = _count_chars(messages)
+    if (chars + 2) // 3 <= limit:
         return TrimResult(trimmed=0)
     tool_indexes = [i for i, m in enumerate(messages) if m['role'] == 'tool']
     candidates = tool_indexes[: max(0, len(tool_indexes) - KEEP_RECENT_TOOLS)]
+    placeholder_len = len(TRIM_PLACEHOLDER)
     trimmed = 0
     for i in candidates:
-        if estimate_tokens(messages) <= limit:
+        if (chars + 2) // 3 <= limit:
             break
         m = messages[i]
         content = m.get('content')
-        if content and content != TRIM_PLACEHOLDER:
+        if content and len(content) > placeholder_len:
+            chars += placeholder_len - len(content)
             m['content'] = TRIM_PLACEHOLDER
             trimmed += 1
     return TrimResult(trimmed=trimmed)

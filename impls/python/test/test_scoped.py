@@ -106,6 +106,9 @@ class BashGrantKeyTest(unittest.TestCase):
         self.assertEqual(self._key('npm test'), 'bash:npm')
 
     def test_复合命令不可scoped(self) -> None:
+        for separator in ('&', '&&', '|', '||', ';', '\n', '\r'):
+            for space in ('', ' '):
+                self.assertIsNone(self._key(f'echo a{space}{separator}{space}echo b'))
         for command in (
             'cp a b; rm c',
             'cp a b && rm c',

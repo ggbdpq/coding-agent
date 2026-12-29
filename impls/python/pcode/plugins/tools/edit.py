@@ -64,7 +64,9 @@ def _preview(args: dict[str, Any]) -> str:
 def _run(args: dict[str, Any]) -> str:
     file = str(args.get('file_path') or '')
     old_string = str(args.get('old_string') or '')
-    new_string = str(args.get('new_string') or '')
+    new_string = args.get('new_string')
+    if not isinstance(new_string, str):
+        return '错误：new_string 必须是字符串'
     replace_all = args.get('replace_all') is True
     if not file:
         return '错误：缺少 file_path'
@@ -78,11 +80,7 @@ def _run(args: dict[str, Any]) -> str:
     check = apply_edit(content, old_string, new_string, replace_all)
     if not check.ok:
         return check.message
-    next_content = (
-        content.replace(old_string, new_string)
-        if replace_all
-        else content.replace(old_string, new_string, 1)
-    )
+    next_content = content.replace(old_string, new_string)
     with open(abs_path, 'w', encoding='utf-8', newline='') as f:
         f.write(next_content)
     count = content.count(old_string) if replace_all else 1
