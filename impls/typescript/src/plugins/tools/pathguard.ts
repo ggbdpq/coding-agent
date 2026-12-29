@@ -67,7 +67,7 @@ export function isWriteTrusted(input: string, directories: readonly string[]): b
   return directories.some((directory) => {
     try {
       const root = realDestination(directory);
-      return target === root || target.startsWith(root + path.sep);
+      return target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
     } catch { return false; }
   });
 }

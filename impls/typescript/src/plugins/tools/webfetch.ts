@@ -67,17 +67,32 @@ export default definePlugin({
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location');
         if (!loc) break;
+        await res.body?.cancel();
+        if (hop === MAX_REDIRECTS) return '错误：重定向次数超限';
         current = new URL(loc, current);
         continue;
       }
       break;
     }
     if (!res) return '错误：请求未发出';
-    if (!res.ok) return `错误：HTTP ${res.status} ${res.statusText}`;
+    if (!res.ok) {
+      await res.body?.cancel();
+      return `错误：HTTP ${res.status} ${res.statusText}`;
+    }
 
     const ctype = res.headers.get('content-type') ?? '';
-    const buf = Buffer.from(await res.arrayBuffer());
-    const body = buf.subarray(0, MAX_BYTES).toString('utf8');
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    let body = '';
+    let remaining = MAX_BYTES;
+    if (res.body) {
+      for await (const chunk of res.body) {
+        const part = chunk.subarray(0, remaining);
+        body += decoder.decode(part, { stream: true });
+        remaining -= part.length;
+        if (!remaining) break;
+      }
+      body += decoder.decode();
+    }
     const text = ctype.includes('html') ? htmlToText(body) : body;
     const max = Math.max(200, Number(args.max_chars ?? DEFAULT_MAX_CHARS));
     const note =

@@ -278,7 +278,10 @@ export async function runTurn(messages: ChatMessage[], deps: TurnDeps): Promise<
     onText: deps.onText,
     onUsage: deps.onUsage,
   });
-  modelCalls++;
-  messages.push(message);
-  deps.onMessage?.(message);
+  // 强制总结不再执行工具。只保留正文，避免下一轮出现无回应的调用。
+  const summary: ChatMessage = message.tool_calls?.length
+    ? { role: 'assistant', content: message.content || '（已达到轮次上限，未执行额外工具请求）' }
+    : message;
+  messages.push(summary);
+  deps.onMessage?.(summary);
 }

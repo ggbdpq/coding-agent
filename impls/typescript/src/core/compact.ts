@@ -159,7 +159,7 @@ export async function requestSummary(
     }
   );
   signal?.throwIfAborted();
-  if (!summary) throw new Error('模型返回了空摘要');
+  if (!summary?.trim()) throw new Error('模型返回了空摘要');
   return summary;
 }
 

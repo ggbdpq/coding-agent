@@ -1,5 +1,6 @@
 // 重试纪律单测：仅首字节前可重试——429 退避后重试、流中断绝不重试、400 立即失败。
 // 用本地假 SSE 服务器 + 连接计数锁死"重试次数"这个不可见行为。
+import { RetryableError, withRetry } from '../src/providers/retry.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -81,4 +82,16 @@ test('400 不可重试：立即失败且只连接一次', async () => {
   } finally {
     await s.close();
   }
+});
+
+test('退避中取消，立即结束且不再重试', { timeout: 800 }, async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const result = withRetry(async () => {
+    attempts++;
+    throw new RetryableError('429');
+  }, controller.signal);
+  setImmediate(() => controller.abort());
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.equal(attempts, 1);
 });

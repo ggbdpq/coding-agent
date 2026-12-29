@@ -78,7 +78,8 @@ export default definePlugin({
   async run(args) {
     const file = String(args.file_path ?? '');
     const oldString = String(args.old_string ?? '');
-    const newString = String(args.new_string ?? '');
+    const newString = args.new_string;
+    if (typeof newString !== 'string') return '错误：new_string 必须是字符串';
     const replaceAll = args.replace_all === true;
     if (!file) return '错误：缺少 file_path';
     const { abs } = resolvePath(file);
@@ -90,9 +91,7 @@ export default definePlugin({
     }
     const check = applyEdit(content, oldString, newString, replaceAll);
     if (!check.ok) return check.message;
-    const next = replaceAll
-      ? content.split(oldString).join(newString)
-      : content.replace(oldString, newString);
+    const next = content.split(oldString).join(newString);
     await writeFile(abs, next, 'utf8');
     recordWrite(abs, preSnapshot(true, content), next);
     const count = replaceAll ? content.split(oldString).length - 1 : 1;

@@ -1,7 +1,7 @@
 // 入口：装配——注册内置插件 → 创建 App → 起 shell（repl/web）或 headless(exec)。
 // 缺配置给中文指路，不甩堆栈。
 import path from 'node:path';
-import { openSync, readSync, closeSync, statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { loadConfig } from './kernel/config.ts';
 import { Registry } from './kernel/registry.ts';
 import { createApp, VERSION } from './kernel/app.ts';
@@ -42,11 +42,17 @@ if (args.includes('--version')) {
 
 // 参数规整：带值参数（--approval / --events-jsonl）的值不落入位置参数
 const clean: string[] = [];
+let approval: 'normal' | 'never' | undefined;
 let eventsJsonlPath: string | undefined;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--approval') {
     const v = args[i + 1];
-    if (v !== undefined && !v.startsWith('--')) i++;
+    if (v !== 'never' && v !== 'normal') {
+      console.error('--approval 需要 normal 或 never');
+      process.exit(1);
+    }
+    approval = v;
+    i++;
     continue;
   }
   if (args[i] === '--events-jsonl') {
@@ -70,26 +76,11 @@ if (shellName === 'repl' && rest.length > 0) {
   console.log(`提示：忽略多余参数：${rest.join(' ')}`);
 }
 
-/** 供 @引用 读取的封顶读文件（1MB 内全读，超出截断） */
-function cappedRead(p: string): string | null {
-  try {
-    const abs = path.resolve(p);
-    const st = statSync(abs);
-    if (st.isDirectory()) return null;
-    const fd = openSync(abs, 'r');
-    const buf = Buffer.alloc(Math.min(st.size, 1024 * 1024));
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    closeSync(fd);
-    return buf.toString('utf8', 0, n);
-  } catch {
-    return null;
-  }
-}
-
 try {
   const config = loadConfig({ allowIncomplete: shellName === 'web', desktop: args.includes('--desktop') });
+  if (approval) config.approval = approval;
   if (shellName === 'web' && config.workspace) {
-    try { process.chdir(config.workspace); config.workspace = process.cwd(); }
+    try { process.chdir(realpathSync(config.workspace)); config.workspace = process.cwd(); }
     catch { config.configError = '上次选择的项目目录不可用，请在设置中重新选择'; config.workspace = ''; }
   }
   const skipApproval = yolo || config.approval === 'never';
@@ -143,7 +134,7 @@ try {
   }
 
   if (shellName === 'exec') {
-    const task = expandAtRefs(taskText, cappedRead);
+    const task = expandAtRefs(taskText);
     // 事件 JSONL 导出（specs/event.md R10–R13）：只在 exec 壳订阅侧追加写，不改生产者
     const eventsSink = eventsJsonlPath
       ? createEventsJsonlSink(path.resolve(eventsJsonlPath), {

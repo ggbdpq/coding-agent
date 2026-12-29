@@ -387,3 +387,14 @@ test('运行中的任务拒绝清理 worktree', async (t) => {
     await execution;
   }
 });
+
+test('自动化连续续跑时每轮恰追加一对消息，系统提示只有一条', async (t) => {
+  const { runner, app, workspace, requests } = setup(t, () => 9_000_000);
+  const task = runner.create({ name: '续跑', prompt: '初始任务', workspace });
+  for (let i = 0; i < 5; i++) {
+    await runner.execute(app, task.id, { continueTask: i > 0 });
+    const { messages } = requests[i]!;
+    assert.deepEqual(messages.map(m => m.role), ['system', ...Array(i + 1).fill(['user', 'assistant']).flat()]);
+    assert.equal(messages[1]?.content, task.prompt);
+  }
+});

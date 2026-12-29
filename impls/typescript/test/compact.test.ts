@@ -243,3 +243,13 @@ test('planCompact：治理路径保护本轮用户消息，尾部只从配对安
     assert.equal(pending.size, 0, `assistant(${i}) 的调用在改写后不得悬空`);
   }
 });
+
+test('空白摘要不得覆盖原历史', async () => {
+  for (const content of [' ', '\t\r\n', '　']) {
+    const messages = historyMessages();
+    const before = structuredClone(messages);
+    const app = fakeApp({ async chat() { return { message: { role: 'assistant', content } }; } }, fakeStore(), messages);
+    await assert.rejects(compactContext(app), /空摘要/);
+    assert.deepEqual(messages, before);
+  }
+});

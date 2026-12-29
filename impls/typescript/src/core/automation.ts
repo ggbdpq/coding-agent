@@ -145,7 +145,6 @@ export class AutomationRunner {
     if (this.anyRunning()) throw new Error('已有自动化任务正在运行，请等待完成或先停止');
     if (task.worktreeCleanupPending) throw new Error('请先完成 worktree 清理');
     const store = new SessionStore(path.join(this.dir, id, 'sessions'));
-    store.start(); // 生成任务会话文件；本轮消息由 runUserTurn 落盘，供回查
     const controller = new AbortController();
     const messages: ChatMessage[] = [];
     if (continueTask && task.sessionId) {
@@ -154,15 +153,16 @@ export class AutomationRunner {
         messages.push(...history.messages.filter((message) => message.role !== 'system'));
       } catch { /* 历史缺失则从系统提示重新开始 */ }
     }
-    if (!messages.length) messages.push({ role: 'system', content: '' }); // 准备工作目录后填入系统提示
-    messages.push({ role: 'user', content: continueTask ? '继续完成该任务；若无法继续，说明已完成的阶段与阻碍。' : task.prompt });
+    store.start({ cwd: task.workspace }, { messages });
+    messages.unshift({ role: 'system', content: '' });
+    const prompt = continueTask ? '继续完成该任务；若无法继续，说明已完成的阶段与阻碍。' : task.prompt;
     this.running.set(id, { task, controller, messages });
     if (onFinished) this.finishedCallbacks.set(id, onFinished);
     let promptTokens = 0, completionTokens = 0;
     const executeTurn = async () => {
       try {
         await runUserTurn({ ...app, store, messages, yolo: { value: true }, planMode: { value: false } } as App,
-          messages.at(-1)!.content ?? '', {
+          prompt, {
           check: async () => true, // 无人值守：自动化任务以免审批模式运行（创建时明示）
           signal: controller.signal,
           emit: (ev) => {
@@ -305,7 +305,9 @@ export class AutomationRunner {
     const ref = `refs/heads/tcode-${task.id.slice(0, 8)}`;
     const entries = this.git(task.workspace, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((entry) => {
       const fields = entry.split('\0');
-      return { path: fields.find((field) => field.startsWith('worktree '))?.slice(9), branch: fields.find((field) => field.startsWith('branch '))?.slice(7) };
+      // Git for Windows 的 porcelain 输出使用 /，归属判断统一到平台分隔符。
+      const location = fields.find((field) => field.startsWith('worktree '))?.slice(9);
+      return { path: location && path.normalize(location), branch: fields.find((field) => field.startsWith('branch '))?.slice(7) };
     });
     const entry = entries.find((item) => item.path === expected);
     if ((entry && entry.branch !== ref) || entries.some((item) => item.branch === ref && item.path !== expected)) throw new Error('worktree 分支归属不符，拒绝清理');

@@ -10,7 +10,7 @@ test('pathguard：..foo 目录在内，符号链接按真实目标判越界', ()
   const ws = path.join(root, 'ws');
   const out = path.join(root, 'out');
   mkdirSync(ws); mkdirSync(out);
-  symlinkSync(out, path.join(ws, 'link'));
+  symlinkSync(out, path.join(ws, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   runWithSessionCwd(ws, () => {
     assert.equal(resolvePath('..foo/a.txt').outside, false);
     assert.equal(resolvePath('link/x.txt').outside, true);

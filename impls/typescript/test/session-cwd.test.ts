@@ -55,10 +55,10 @@ test('bash 工具的执行目录跟随会话工作目录', async () => {
   const sessionDir = ws('bash-session');
   mkdirSync(sessionDir, { recursive: true });
   setSessionCwd(sessionDir);
-  const output = await (bashPlugin.run as (args: Record<string, unknown>, signal?: AbortSignal) => Promise<string>)({ command: 'pwd' });
+  const output = await (bashPlugin.run as (args: Record<string, unknown>, signal?: AbortSignal) => Promise<string>)({ command: process.platform === 'win32' && !process.env.TCODE_BASH ? 'cd' : 'pwd' });
   assert.match(String(output), new RegExp(sessionDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'bash 的 pwd 应为会话工作目录');
   setSessionCwd(null);
-  const fallback = await (bashPlugin.run as (args: Record<string, unknown>, signal?: AbortSignal) => Promise<string>)({ command: 'pwd' });
+  const fallback = await (bashPlugin.run as (args: Record<string, unknown>, signal?: AbortSignal) => Promise<string>)({ command: process.platform === 'win32' && !process.env.TCODE_BASH ? 'cd' : 'pwd' });
   assert.doesNotMatch(String(fallback), /tcode-cwd-/, '回落后不再使用上一会话目录');
   void execFileSync;
 });

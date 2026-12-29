@@ -3,6 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import writeTool from '../src/plugins/tools/write.ts';
 import editTool from '../src/plugins/tools/edit.ts';
 import bashTool from '../src/plugins/tools/bash.ts';
@@ -110,6 +113,12 @@ test('WP4 复合 bash 命令不可 scoped：grantKey 为空，权限请求不提
   for (const command of ["bash -c 'rm x'", 'npm test && rm x', 'cat a | sh']) {
     assert.equal(bashTool.grantKey!({ command }), undefined, command);
   }
+  for (const separator of ['&', '&&', '|', '||', ';', '\n', '\r']) {
+    for (const space of ['', ' ']) {
+      const command = `echo a${space}${separator}${space}echo b`;
+      assert.equal(bashTool.grantKey!({ command }), undefined, command);
+    }
+  }
   // 请求级：grantKey 为空 → PermissionRequest 不带 grantKey/grantLabel（壳不显示 scoped 选项）
   const asks: PermissionRequest[] = [];
   const { gate } = recordingGate(['allow'], asks);
@@ -125,4 +134,28 @@ test('WP4 always 仍全局放行（R3 原语义）：置 yolo 后任意工具不
   assert.equal(yolo.value, true);
   assert.equal(await gate('write', '写入', 'write'), true); // 不再询问
   assert.equal(asks.length, 1);
+});
+
+test('CLI 审批参数优先于环境，非法或缺值不得进入 exec', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'approval-'));
+  try {
+    for (const [env, cli, expected] of [
+      ['never', 'normal', /必须配合 --yolo/],
+      ['normal', 'never', /需要任务描述/],
+      ['never', 'bad', /--approval/],
+      ['never', '', /--approval/],
+    ] as const) {
+      const args = ['bin/tcode.js', 'exec', '--approval'];
+      if (cli) args.push(cli);
+      const result = spawnSync(process.execPath, args, {
+        encoding: 'utf8',
+        env: { ...process.env, HOME: home, USERPROFILE: home, TCODE_APPROVAL: env,
+          TCODE_API_KEY: 'k', TCODE_MODEL: 'test', TCODE_BASE_URL: 'http://127.0.0.1' },
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, expected);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

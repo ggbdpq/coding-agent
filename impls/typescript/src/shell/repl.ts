@@ -1,7 +1,5 @@
 // REPL 壳插件：读入 → 命令查表分发 → runUserTurn → 打印。命令本体都是插件，壳只管路由。
-import { openSync, readSync, closeSync, statSync } from 'node:fs';
 import readline from 'node:readline/promises';
-import path from 'node:path';
 import { runUserTurn } from '../core/turn.ts';
 import { expandAtRefs } from '../core/atrefs.ts';
 import { createPermissionGate, type PermissionRequest } from '../core/permission.ts';
@@ -94,20 +92,7 @@ export async function startRepl(app: App): Promise<void> {
     if (!line) continue;
 
     // @文件引用：把 @path 展开为注入内容块（读取上限 1MB，再由 atrefs 截断）
-    line = expandAtRefs(line, (p) => {
-      try {
-        const abs = path.resolve(p);
-        const st = statSync(abs);
-        if (st.isDirectory()) return null;
-        const fd = openSync(abs, 'r');
-        const buf = Buffer.alloc(Math.min(st.size, 1024 * 1024));
-        const n = readSync(fd, buf, 0, buf.length, 0);
-        closeSync(fd);
-        return buf.toString('utf8', 0, n);
-      } catch {
-        return null;
-      }
-    });
+    line = expandAtRefs(line);
 
     if (line.startsWith('/')) {
       const [rawCmd, ...args] = line.split(/\s+/);

@@ -67,7 +67,7 @@ export default definePlugin({
     let replacements = 0;
     const errors: string[] = [];
     for (let i = 0; i < raw.length; i++) {
-      const e = raw[i] as Partial<PatchEdit>;
+      const e = (raw[i] ?? {}) as Partial<PatchEdit>;
       const file = e.file_path;
       const oldString = e.old_string;
       if (typeof file !== 'string' || typeof oldString !== 'string') {
@@ -78,7 +78,11 @@ export default definePlugin({
         errors.push(`#${i}：replace_all 必须是布尔值`);
         continue;
       }
-      const newString = String(e.new_string ?? '');
+      const newString = e.new_string;
+      if (typeof newString !== 'string') {
+        errors.push(`#${i}：new_string 必须是字符串`);
+        continue;
+      }
       if (!file || !oldString) {
         errors.push(`#${i}：缺少 file_path 或 old_string`);
         continue;
@@ -101,15 +105,12 @@ export default definePlugin({
       const count = e.replace_all === true ? original.split(oldString).length - 1 : countMatches(original, oldString);
       if (count === 0) {
         errors.push(`#${i}：${file} 中未找到 old_string`);
-      } else if (count > 1 && !e.replace_all) {
+      } else if (count > 1 && e.replace_all !== true) {
         errors.push(`#${i}：${file} 中 old_string 出现 ${count} 次（需 replace_all 或更多上下文）`);
         continue;
       }
       replacements += count;
-      const next =
-        e.replace_all && count > 1
-          ? original.split(oldString).join(newString)
-          : original.replace(oldString, newString);
+      const next = original.split(oldString).join(newString);
       prepared.push({ abs, display: file, next });
     }
     if (errors.length > 0) {

@@ -363,3 +363,20 @@ test('WP5 config.maxToolRounds：缺省 40，合法值生效，0/负数/非整�
     );
   }
 });
+
+test('熔断总结仍要求工具时，拒绝悬空调用且不重入循环', async () => {
+  let calls = 0;
+  const app = fakeApp({
+    async chat() {
+      calls++;
+      return { message: { role: 'assistant', tool_calls: [
+        { id: String(calls), type: 'function', function: { name: 'fake', arguments: '{}' } },
+      ] } };
+    },
+  }, [echoTool]);
+  await runUserTurn(app, '测试', { emit() {} });
+  assert.equal(calls, 41);
+  assert.equal(app.messages.length, 82);
+  assert.equal(app.messages.at(-2)?.tool_call_id, '40');
+  assert.equal(app.messages.at(-1)?.tool_calls, undefined);
+});

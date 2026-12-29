@@ -1,7 +1,7 @@
 // 会话持久化：JSONL 追加写，一行一条 JSON（meta 行 + message 行）。
 // /resume 的语义 = 读旧文件、换新文件继续写——避免追加到可能损坏的旧文件。
 // 目录边界：所有读写都限定在会话目录内，出目录一律拒绝/跳过。
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, lstatSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
+import { openSync, closeSync, readSync, appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, lstatSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { ChatMessage } from '../kernel/types.ts';
@@ -117,29 +117,25 @@ export class SessionStore {
       .filter((f) => f.endsWith('.jsonl'))
       .map((f) => path.resolve(this.root, f))
       .filter((file) => this.isInsideDir(file) && file !== this.filePath)
-      .map((file) => ({ file, mtime: statSync(file).mtimeMs }))
+      .flatMap((file) => {
+        const stat = lstatSync(file);
+        return stat.isFile() ? [{ file, mtime: stat.mtimeMs }] : [];
+      })
       .sort((a, b) => b.mtime - a.mtime)
-      .slice(0, n);
+      .slice(0, Math.max(0, n));
     return entries.map((e) => ({ ...e, label: this.readLabel(e.file) }));
   }
 
   /** 读指定会话文件的全部消息行；越出会话目录的路径一律拒绝 */
   load(file: string): ChatMessage[] {
-    const resolved = path.resolve(file);
-    if (!this.isInsideDir(resolved)) return [];
     const messages: ChatMessage[] = [];
-    for (const line of readFileSync(resolved, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        const o = JSON.parse(line) as { type?: string; message?: ChatMessage; messages?: ChatMessage[] };
-        if (o.type === 'context_checkpoint' && Array.isArray(o.messages) && o.messages.length
-          && o.messages.every((message) => message && ['system', 'user', 'assistant', 'tool'].includes(message.role))) {
-          messages.splice(0, messages.length, ...o.messages);
-        }
-        if (o.type === 'message' && o.message) messages.push(o.message);
-      } catch {
-        /* 跳过坏行 */
+    for (const row of this.rows(file)) {
+      if (row.type === 'context_checkpoint' && Array.isArray(row.messages) && row.messages.length
+        && row.messages.every((message) => message && ['system', 'user', 'assistant', 'tool'].includes(message.role))) {
+        messages.length = 0;
+        for (const message of row.messages) messages.push(message);
       }
+      if (row.type === 'message' && typeof row.message?.role === 'string') messages.push(row.message);
     }
     // WP6（R7）：历史文件可能以悬空 tool_calls 断尾（进程被杀），加载即补占位，
     // 与轮内中断共用同一个修复函数；占位只在内存，下一次自然 append 时随消息流落盘。
@@ -254,22 +250,45 @@ export class SessionStore {
   }
 
   private readLabel(file: string): string {
-    if (!this.isInsideDir(file)) return '(无用户消息)';
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        const o = JSON.parse(line) as {
-          type?: string;
-          message?: { role?: string; content?: string | null };
-        };
-        if (o.type === 'message' && o.message?.role === 'user') {
-          const text = (o.message.content ?? '').trim().replace(/\s+/g, ' ');
-          if (text) return text.slice(0, 60) || '(空输入)';
-        }
-      } catch {
-        /* 跳过坏行 */
-      }
+    for (const { type, message } of this.rows(file)) {
+      if (type !== 'message' || message?.role !== 'user' || typeof message.content !== 'string') continue;
+      const text = message.content.trim().replace(/\s+/g, ' ');
+      if (text) return Array.from(text.slice(0, 120)).slice(0, 60).join('');
     }
     return '(无用户消息)';
+  }
+
+  // 列表取到标签即关闭文件。
+  private *rows(file: string): Generator<{ type?: string; message?: ChatMessage; messages?: ChatMessage[] }> {
+    const resolved = path.resolve(file);
+    if (!this.isInsideDir(resolved)) return;
+    const buffer = Buffer.allocUnsafe(8192);
+    const decoder = new TextDecoder();
+    let fd: number | undefined;
+    let partial = '';
+    try {
+      if (!lstatSync(resolved).isFile()) return;
+      fd = openSync(resolved, 'r');
+      for (;;) {
+        const n = readSync(fd, buffer);
+        const lines = decoder.decode(buffer.subarray(0, n), { stream: n > 0 }).split('\n');
+        lines[0] = partial + lines[0];
+        partial = n ? lines.pop()! : '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const row = JSON.parse(line);
+            if (row && typeof row === 'object') yield row;
+          } catch {
+            // 跳过损坏的 JSONL 行。
+          }
+        }
+        if (!n) break;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
   }
 }

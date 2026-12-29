@@ -15,14 +15,35 @@ test('bash 工具：abort 后快速终止长命令', async () => {
   assert.match(result, /exit=/, '应返回 exit 报告');
 });
 
-test('web_fetch 工具：abort 中断挂起的抓取', async () => {
+test('web_fetch 工具：abort 中断挂起的抓取', async (t) => {
   const controller = new AbortController();
   const t0 = Date.now();
-  // 203.0.113.1 是 RFC 5737 文档地址（可路由策略上黑洞），netguard 放行、fetch 挂起，
-  // abort 必须走在 20s 超时前面返回。
+  t.mock.method(globalThis, 'fetch', (_url: URL, { signal }: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      signal?.throwIfAborted();
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    })
+  );
   const run = webFetchTool.run({ url: 'http://203.0.113.1/hang' }, controller.signal);
   setTimeout(() => controller.abort(), 300);
   const result = await run;
   const ms = Date.now() - t0;
+  assert.match(result, /用户中止/);
   assert.ok(ms < 10_000, `应在数秒内返回（实际 ${ms}ms）：${result.slice(0, 80)}`);
+});
+
+test('web_fetch 达到 512 KiB 即停止读取并关闭响应', async (t) => {
+  let cancelled = false;
+  let reads = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (++reads > 5) throw new Error('超过读取上限');
+      controller.enqueue(new Uint8Array(150000).fill(97));
+    },
+    cancel() { cancelled = true; },
+  });
+  t.mock.method(globalThis, 'fetch', async () => new Response(stream));
+  const result = await webFetchTool.run({ url: 'https://[2606:4700::1111]/', max_chars: 600000 }, undefined);
+  assert.equal(cancelled, true);
+  assert.equal(result.split('\n\n')[1].length, 512 * 1024);
 });

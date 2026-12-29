@@ -17,6 +17,10 @@ test('协议白名单：仅 http/https', () => {
 test('保留域名与字面内网 IP 一律拒绝', () => {
   for (const raw of [
     'http://localhost/x',
+    'http://localhost./',
+    'http://svc.internal./',
+    'http://[ff02::1]/',
+    'http://[::127.0.0.1]/',
     'http://api.localhost/x',
     'http://svc.internal/x',
     'http://127.0.0.1/x',
@@ -56,6 +60,8 @@ test('isPublicIPv6 判定表（含 IPv4 映射回拆）', () => {
   assert.equal(isPublicIPv6('::ffff:8.8.8.8'), true);
   assert.equal(isPublicIPv6('::ffff:192.168.0.1'), false); // 映射的私网 v4
   assert.equal(isPublicIPv6('::1'), false);
+  assert.equal(isPublicIPv6('0:0:0:0:0:0:0:1'), false);
+  assert.equal(isPublicIPv6('fc0::1'), true);
   assert.equal(isPublicIPv6('fe80::1'), false);
   assert.equal(isPublicIPv6('fc00::1'), false);
   assert.equal(isPublicIPv6('fd12::1'), false);

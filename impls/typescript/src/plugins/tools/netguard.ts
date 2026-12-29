@@ -32,7 +32,7 @@ export function checkUrlLiteral(raw: string): UrlCheck {
 /** 主机名是字面 IP 或保留域名时的直接判定；普通域名返回 false（交给 DNS 复检） */
 function isLiteralBlocked(host: string): boolean {
   // WHATWG URL 对 IPv6 字面量的 hostname 保留方括号（如 [::1]），先剥掉
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  const h = host.toLowerCase().replace(/^\[|\]$|\.+$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) {
     return true;
   }
@@ -58,14 +58,14 @@ export function isPublicIPv4(ip: string): boolean {
 
 /** IPv6 是否公网。环回/ULA/链路本地/IPv4 映射回 v4 判定，其余保守放行 */
 export function isPublicIPv6(ip: string): boolean {
-  const h = ip.toLowerCase();
-  if (h === '::' || h === '::1') return false; // 未指定 / 环回
-  if (/^fe[89ab]/.test(h)) return false; // 链路本地 fe80::/10
-  if (h.startsWith('fc') || h.startsWith('fd')) return false; // ULA fc00::/7
-  const mapped = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/); // IPv4 映射地址拆回 v4 判
+  if (isIP(ip) !== 6) return false;
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
   if (mapped) return isPublicIPv4(mapped[1]);
-  if (h.startsWith('::ffff:')) return false; // 非点分映射形式，保守拒绝
-  if (h.startsWith('64:ff9b')) return false; // NAT64 已知前缀，保守拒绝
+  // 统一压缩展开写法，再按完整首段判断前缀。
+  const h = new URL(`http://[${ip.split('%')[0]}]/`).hostname.slice(1, -1);
+  if (h.startsWith('::') || h.startsWith('64:ff9b:')) return false;
+  const first = parseInt(h.split(':')[0], 16);
+  if (first >= 0xfc00) return false; // ULA、保留、链路本地及组播
   return true;
 }
 
