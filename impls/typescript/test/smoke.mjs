@@ -152,23 +152,34 @@ function startGcode(extraArgs = [], envExtra = {}) {
 
 /** 依次执行 steps：每步先等 wait 文本出现（可选）再写入 */
 async function runGcode(g, steps, timeoutMs = 20_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (const step of steps) {
-    while (step.wait && !g.out().includes(step.wait) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 50));
+  let offset = 0;
+  async function waitFor(text) {
+    const deadline = Date.now() + timeoutMs;
+    while (!g.out().includes(text, offset)) {
+      if (g.child.exitCode !== null || Date.now() >= deadline) {
+        g.child.kill();
+        throw new Error(`未等到 ${text}\n${g.out()}`);
+      }
+      await new Promise((r) => setTimeout(r, 20));
     }
+    offset = g.out().indexOf(text, offset) + text.length;
+  }
+  for (const step of steps) {
+    if (step.wait) await waitFor(step.wait);
+    if (!step.write) continue;
+    await waitFor('tcode❯');
     g.child.stdin.write(step.write);
   }
-  // 给最后一条命令的处理留点收尾时间
-  await new Promise((r) => setTimeout(r, 500));
-  g.child.stdin.write('/exit\n');
-  await new Promise((r) => {
-    g.child.on('close', (code) => r(code));
-    setTimeout(() => {
-      g.child.kill();
-      r(0);
-    }, 3000);
+  await waitFor('tcode❯');
+  const code = await new Promise((resolve) => {
+    const timer = setTimeout(() => g.child.kill(), 3000);
+    g.child.once('close', (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+    g.child.stdin.write('/exit\n');
   });
+  assert.equal(code, 0, g.out());
 }
 
 // ---------- 场景A：工具闭环 ----------
@@ -347,7 +358,7 @@ const postJson = (url, body, extraHeaders = {}) =>
 }
 
 {
-  // E-2：无 --yolo，权限确认 allow 与 deny 两轮
+  // E-2：无 --yolo，权限确认 abort、allow 与 deny 三轮
   const home5 = mkdtempSync(path.join(tmpdir(), 'tcode-smoke-webperm-'));
   const g = startGcode(['web'], { TCODE_NO_OPEN: '1', HOME: home5, USERPROFILE: home5 });
   try {
@@ -355,7 +366,14 @@ const postJson = (url, body, extraHeaders = {}) =>
     const sse = sseCollect(url);
     await waitForEvent(sse.events, (e) => e.type === 'hello', 'hello');
     await postJson(url + 'send', { text: '跑一下冒烟测试' });
-    const allow = await waitForEvent(sse.events, (e) => e.type === 'permission' && e.tool === 'bash', 'permission(allow)');
+    const pending = await waitForEvent(sse.events, (e) => e.type === 'permission', 'permission(abort)');
+    await postJson(url + 'abort', {});
+    await waitForEvent(sse.events, (e) => e.type === 'aborted', '权限等待时中止');
+    const end = await waitForEvent(sse.events, (e) => e.type === 'turn_end', '中止后 turn_end');
+    const stale = await postJson(url + 'permission', { id: pending.ev.id, decision: 'allow' });
+    assert.equal(stale.status, 404);
+    assert.equal((await postJson(url + 'send', { text: '重新执行' })).status, 200);
+    const allow = await waitForEvent(sse.events, (e) => e.type === 'permission' && e.tool === 'bash', 'permission(allow)', 20_000, end.index);
     assert.ok(allow.ev.preview.includes('echo smoke-ok'), 'E2: 预览应含将执行的命令');
     await postJson(url + 'permission', { id: allow.ev.id, decision: 'allow' });
     await waitForEvent(sse.events, (e) => e.type === 'tool_result' && e.name === 'bash', 'allow 后 tool_result', 20_000, allow.index);
@@ -375,7 +393,7 @@ const postJson = (url, body, extraHeaders = {}) =>
     void denied;
     await waitForEvent(sse.events, (e) => e.type === 'turn_end', 'deny 后 turn_end', 20_000, deny.index);
     sse.stop();
-    console.log('冒烟E2通过：web 壳权限确认 allow/deny 两轮往返');
+    console.log('冒烟E2通过：web 壳权限确认 abort/allow/deny 三轮往返');
   } finally {
     await killChild(g.child);
   }

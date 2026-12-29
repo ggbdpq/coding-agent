@@ -57,7 +57,7 @@ async function harness(t, subdirectory = '') {
       const file = user === 'edit-alias' ? path.join(dir, 'workspace-alias', 'tracked.txt') : user === 'edit-large' ? 'large.txt' : 'tracked.txt';
       send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'edit-1', function: { name: 'edit', arguments: JSON.stringify({ file_path: file, old_string: 'world', new_string: 'agent' }) } }] } }] });
     } else if (user === 'bash-write' && !hasResult) {
-      send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'bash-1', function: { name: 'bash', arguments: JSON.stringify({ command: 'printf "bash change\\n" > bash.txt' }) } }] } }] });
+      send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'bash-1', function: { name: 'bash', arguments: JSON.stringify({ command: process.platform === 'win32' ? 'echo bash change>bash.txt' : 'printf "bash change\\n" > bash.txt' }) } }] } }] });
     } else if (user === 'patch' && !hasResult) {
       send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'patch-1', function: { name: 'apply_patch', arguments: JSON.stringify({ edits: [{ file_path: 'tracked.txt', old_string: 'world', new_string: 'agent' }] }) } }] } }] });
     } else if ((user === 'write' || user === 'write-alias') && !hasResult) {
@@ -267,7 +267,7 @@ test('本轮快照筛选仍展示同路径用户编辑，重复读取不改文�
 test('模型使用真实文件的目录别名时仍能按仓库路径筛选快照并安全撤销', async (t) => {
   const h = await harness(t);
   initRepo(h.workspace, { 'tracked.txt': 'hello world\n' });
-  symlinkSync(h.workspace, path.join(h.dir, 'workspace-alias'), 'dir');
+  symlinkSync(h.workspace, path.join(h.dir, 'workspace-alias'), process.platform === 'win32' ? 'junction' : 'dir');
   writeFileSync(path.join(h.workspace, 'tracked.txt'), 'hello world\n用户笔记\n');
   await h.approvedTurn('edit-alias');
   assert.equal(readFileSync(path.join(h.workspace, 'tracked.txt'), 'utf8'), 'hello agent\n用户笔记\n');
@@ -298,10 +298,10 @@ test('目录别名重指相同写后内容的另一文件时，不得转移快�
   const alias = path.join(h.dir, 'workspace-alias');
   const original = path.join(h.workspace, 'tracked.txt');
   const replacement = path.join(h.workspace, 'replacement', 'tracked.txt');
-  symlinkSync(h.workspace, alias, 'dir');
+  symlinkSync(h.workspace, alias, process.platform === 'win32' ? 'junction' : 'dir');
   await h.approvedTurn('edit-alias');
   const postWrite = readFileSync(original, 'utf8');
-  unlinkSync(alias); symlinkSync(path.dirname(replacement), alias, 'dir');
+  unlinkSync(alias); symlinkSync(path.dirname(replacement), alias, process.platform === 'win32' ? 'junction' : 'dir');
   writeFileSync(replacement, postWrite); // 刻意匹配 postSha，不能只依赖字节指纹证明文件身份
   const changes = (await h.get('changes')).body;
   assert.equal(findFile(changes, 'replacement/tracked.txt').revertable, false, '快照须属于实际写入时的原目标');
@@ -324,7 +324,7 @@ test('旧日志中的词法别名路径不得在重指后重新归属于新目�
   });
   const alias = path.join(h.dir, 'workspace-alias');
   const replacement = path.join(h.workspace, 'replacement', 'tracked.txt');
-  symlinkSync(h.workspace, alias, 'dir');
+  symlinkSync(h.workspace, alias, process.platform === 'win32' ? 'junction' : 'dir');
   await h.approvedTurn('edit-alias');
   const journalDirectory = path.join(h.dir, 'data', 'file-journal');
   for (const file of readdirSync(journalDirectory).filter((file) => file.endsWith('.json'))) {
@@ -334,7 +334,7 @@ test('旧日志中的词法别名路径不得在重指后重新归属于新目�
     writeFileSync(journalFile, JSON.stringify(entries)); // 模拟旧版本确实存过的未固化路径
   }
   const postWrite = readFileSync(path.join(h.workspace, 'tracked.txt'), 'utf8');
-  unlinkSync(alias); symlinkSync(path.dirname(replacement), alias, 'dir');
+  unlinkSync(alias); symlinkSync(path.dirname(replacement), alias, process.platform === 'win32' ? 'junction' : 'dir');
   writeFileSync(replacement, postWrite);
   const changes = (await h.get('changes')).body;
   assert.deepEqual(changes.files.filter((file) => file.revertable), [], '旧别名记录无法证明原落点，应拒绝自动归属');

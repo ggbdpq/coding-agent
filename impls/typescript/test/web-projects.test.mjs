@@ -209,7 +209,7 @@ test('跨项目恢复日志或配置落盘失败保持原目录、上下文与�
 test('归档通过 SSE 同步，非法输入和运行中操作不能变更项目或会话', async (t) => {
   const h = await fixture(t, { sessions: [{ id: 'alpha' }, { id: 'beta', project: 'beta' }] });
   const response = await h.events(), reader = response.body.getReader();
-  t.after(() => reader.cancel());
+
   let buffer = '';
   async function event(type) {
     for (;;) {
@@ -239,6 +239,7 @@ test('归档通过 SSE 同步，非法输入和运行中操作不能变更项目
   assert.equal(readFileSync(h.configFile, 'utf8'), saved);
   assert.equal((await h.post('sessions/search', { query: 'beta' })).status, 200, '运行中仍可只读搜索');
   await h.post('abort'); await until(async () => !(await h.state()).busy);
+  await reader.cancel();
 });
 
 test('搜索上限、字面量、坏行和符号链接边界，以及不可用历史项目', async (t) => {

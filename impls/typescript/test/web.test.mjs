@@ -329,7 +329,7 @@ test('符号链接技能目录不进入设置列表或模型索引', async (t) =
   const outside = path.join(h.dir, 'outside-skills');
   mkdirSync(path.join(outside, 'skills'), { recursive: true });
   writeFileSync(path.join(outside, 'skills', 'outside.md'), '# 不属于本项目的技能');
-  symlinkSync(outside, path.join(h.workspace, '.tcode'));
+  symlinkSync(outside, path.join(h.workspace, '.tcode'), process.platform === 'win32' ? 'junction' : 'dir');
   await h.post('workspace', { workspace: h.workspace });
   assert.equal((await h.state()).capabilities.skills.some((skill) => skill.name === 'outside.md'), false);
   await h.post('send', { text: '索引边界检查' }); await h.event('turn_end');
@@ -870,7 +870,10 @@ test('记忆自动沉淀：模型经 memory_append 工具写入并注入后续�
 test('beforeTurn 钩子：轮开始前执行、事件与状态经环境变量传递', async (t) => {
   const marker = path.join(tmpdir(), `tcode-hook-before-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
   t.after(() => { try { unlinkSync(marker); } catch {} });
-  const h = await harness(t, { cli: true, configContent: JSON.stringify({ beforeTurn: `echo "$TCODE_HOOK_EVENT" > '${marker}'` }) });
+  const beforeTurn = process.platform === 'win32'
+    ? `echo %TCODE_HOOK_EVENT% > "${marker}"`
+    : `echo "$TCODE_HOOK_EVENT" > '${marker}'`;
+  const h = await harness(t, { cli: true, configContent: JSON.stringify({ beforeTurn }) });
   await h.post('send', { text: '正常回答' });
   await until(() => existsSync(marker), '钩子写标记文件');
   assert.equal(readFileSync(marker, 'utf8').trim(), 'beforeTurn', '环境变量携带事件名');

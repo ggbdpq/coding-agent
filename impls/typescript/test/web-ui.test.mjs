@@ -1146,6 +1146,7 @@ test('连接测试失败显示服务提供的错误，模型表单和已有会�
 test('滚动技能设置后切换常规设置，标题和当前项目从顶部可见且技能草稿保留', async () => {
   await withPage(initialState(), {}, async (page) => {
     await page.setViewportSize({ width: 1000, height: 500 });
+    await page.locator('#compact-nav').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: '设置', exact: true }).click({ timeout: 2000 });
     const navigation = page.getByRole('navigation', { name: '设置分组', exact: true });
     await navigation.getByRole('button', { name: '技能', exact: true }).click();
