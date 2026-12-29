@@ -33,10 +33,14 @@ func NewGrep() *kernel.ToolDef {
 				rgArgs = append(rgArgs, "-g", include)
 			}
 
-			rgArgs = append(rgArgs, "--", pattern, argString(args, "path"))
-			if argString(args, "path") == "" {
-				rgArgs[len(rgArgs)-1] = "."
+			path := argString(args, "path")
+			if path == "" {
+				path = "."
 			}
+			if _, ok := toolPath(ctx, path, true); !ok {
+				return "错误：文件路径超出工作区"
+			}
+			rgArgs = append(rgArgs, "--", pattern, path)
 
 			return runRg(ctx, rgArgs, 8000)
 		},

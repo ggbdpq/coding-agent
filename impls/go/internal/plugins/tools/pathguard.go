@@ -5,11 +5,41 @@
 package tools
 
 import (
+	"context"
+	"gcode/internal/core"
 	"gcode/internal/kernel"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+func workspace(ctx context.Context, fallback string) string {
+	app := core.AppFromContext(ctx)
+	if app != nil && app.Config != nil && app.Config.Workspace != "" {
+		return app.Config.Workspace
+	}
+	return fallback
+}
+
+// 工作区由具体会话提供，后台任务使用独立 worktree，不能依赖进程 cwd。
+func toolPath(ctx context.Context, file string, read bool) (string, bool) {
+	app := core.AppFromContext(ctx)
+	root := workspace(ctx, "")
+	if !filepath.IsAbs(file) && root != "" {
+		file = filepath.Join(root, file)
+	}
+	abs, err := realPath(file)
+	if err != nil {
+		return "", false
+	}
+	if root == "" || within(root, abs) {
+		return abs, true
+	}
+	if read && app != nil && app.Config.GocodeDir != "" && within(filepath.Join(app.Config.GocodeDir, "skills"), abs) {
+		return abs, true
+	}
+	return "", false
+}
 
 // ResolvedPath 路径解析结果。
 type ResolvedPath struct {
@@ -78,7 +108,7 @@ func realPath(p string) (string, error) {
 	rest := ""
 
 	for dir := abs; ; dir = filepath.Dir(dir) {
-		resolved, err := filepath.EvalSymlinks(dir)
+		resolved, err := core.CheckedPath(dir)
 		if err == nil {
 			return filepath.Join(resolved, rest), nil
 		}

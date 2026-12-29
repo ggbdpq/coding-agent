@@ -16,9 +16,10 @@ import (
 
 const usage = `gcode —— 极简本地优先 coding agent
 
-用法：gcode [exec "任务"] [--continue] [--yolo] [--help] [--version]
+用法：gcode [exec "任务" | web [--desktop]] [--continue] [--yolo] [--help] [--version]
 
   exec "任务"  无交互执行单个任务后退出（CI/脚本用；必须配合 --yolo）
+  web          启动本地 HTTP 和 SSE 服务（桌面客户端使用 --desktop）
   --continue   启动时恢复最近一次会话
   --yolo       跳过写文件/执行命令的逐次确认（会话内可用 /yolo 切换）
   --help       显示本帮助
@@ -42,10 +43,12 @@ func main() {
 
 	var rest []string
 
-	yolo, cont := false, false
+	var yolo, cont, desktop bool
 
 	for _, a := range args {
 		switch a {
+		case "--desktop":
+			desktop = true
 		case "--yolo":
 			yolo = true
 		case "--continue":
@@ -58,8 +61,8 @@ func main() {
 	}
 	// 位置参数首个 exec 切到无交互壳，其余为任务描述；repl 不吃位置参数
 	shellName := "repl"
-	if len(rest) > 0 && rest[0] == "exec" {
-		shellName = "exec"
+	if len(rest) > 0 && (rest[0] == "exec" || rest[0] == "web") {
+		shellName = rest[0]
 		rest = rest[1:]
 	}
 
@@ -67,14 +70,20 @@ func main() {
 		fmt.Printf("提示：忽略多余参数：%s\n", strings.Join(rest, " "))
 	}
 
-	if err := run(shellName, rest, yolo, cont); err != nil {
+	if err := run(shellName, rest, yolo, cont, desktop); err != nil {
 		fmt.Fprintf(os.Stderr, "启动失败：%s\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(shellName string, task []string, yolo, cont bool) error {
-	config, err := kernel.LoadConfig()
+func run(shellName string, task []string, yolo, cont, desktop bool) error {
+	var config *kernel.Config
+	var err error
+	if shellName == "web" {
+		config, err = kernel.LoadWebConfig(desktop)
+	} else {
+		config, err = kernel.LoadConfig()
+	}
 	if err != nil {
 		return err
 	}
@@ -84,7 +93,7 @@ func run(shellName string, task []string, yolo, cont bool) error {
 		return err
 	}
 
-	registry := kernel.NewRegistry().MustRegister(plugins.Builtin()...)
+	registry := kernel.NewRegistry().MustRegister(plugins.Builtin(config.Subagent)...)
 
 	app, err := kernel.CreateApp(config, registry, kernel.AppOptions{
 		// 审批策略 never 与 --yolo 等价（R4）
@@ -95,7 +104,7 @@ func run(shellName string, task []string, yolo, cont bool) error {
 				cwd = "."
 			}
 
-			return []kernel.ChatMessage{{Role: "system", Content: kernel.StrPtr(core.BuildSystemPrompt(cwd))}}
+			return []kernel.ChatMessage{{Role: "system", Content: kernel.StrPtr(core.BuildSystemPrompt(cwd, config.GocodeDir))}}
 		},
 		Store: store,
 	})
@@ -103,6 +112,9 @@ func run(shellName string, task []string, yolo, cont bool) error {
 		return err
 	}
 
+	if shellName == "web" && desktop {
+		app.Config.Workspace = ""
+	}
 	if cont {
 		resumeLatest(app)
 	}

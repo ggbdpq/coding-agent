@@ -25,6 +25,28 @@ func sseResponse(w http.ResponseWriter, events ...string) {
 	}
 }
 
+func TestProviderInterruptedAndTruncated(t *testing.T) {
+	for _, anthropic := range []bool{false, true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if anthropic {
+				sseResponse(w, `{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}`, `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t","name":"edit"}}`, `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}`, `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"}"}}`, `{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":3}}`, `{"type":"message_stop"}`)
+			} else {
+				sseResponse(w, `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t","function":{"name":"edit","arguments":"{"}}]}}]}`, `{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":3}}`, `[DONE]`)
+			}
+		}))
+		var client kernel.ChatClient = NewOpenAI(srv.URL, "k", "m")
+		if anthropic {
+			client = NewAnthropic(srv.URL, "k", "m")
+		}
+		var usages []kernel.Usage
+		res, err := client.Chat(t.Context(), nil, kernel.ChatOptions{OnUsage: func(u kernel.Usage) { usages = append(usages, u) }})
+		srv.Close()
+		if err != nil || res.FinishReason != "length" || len(res.Message.ToolCalls) != 1 || res.Message.ToolCalls[0].Function.Arguments != "{}" || len(usages) != 1 || usages[0].CompletionTokens != 3 || usages[0].PromptTokens != 5 {
+			t.Errorf("anthropic=%v, response=%+v usage=%+v err=%v", anthropic, res, usages, err)
+		}
+	}
+}
+
 func TestOpenAIUsageCallback(t *testing.T) {
 	var reqBody string
 

@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"gcode/internal/kernel"
+	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,8 +20,15 @@ const MaxToolRounds = 40
 
 // TurnDeps RunTurn 的依赖注入。
 type TurnDeps struct {
-	Provider kernel.ChatClient
-	Tools    []*kernel.ToolDef
+	OnEvent, OnChild func(kernel.AgentEvent)
+	OnMessage        func(kernel.ChatMessage)
+	MaxRounds        int
+	Ask              func(context.Context, PermissionRequest) PermissionDecision
+	Middleware       []Middleware
+	compactBudget    *int
+	child            bool
+	Provider         kernel.ChatClient
+	Tools            []*kernel.ToolDef
 	// App 白名单免确认（SkipPermission）所需的运行环境（config.allowWriteDirs）
 	App *kernel.App
 	// Check 权限闸门（needsPermission 的工具会被询问）；nil 视为全部放行
@@ -34,117 +43,235 @@ type TurnDeps struct {
 	OnToolResult func(callID, name, result string, ms int64)
 }
 
-// RunTurn 推进 *messages 直到模型不再要工具；40 轮熔断后不带工具再请求一次总结。
-// 工具错误一律以 "错误：..." 文本回流，不向上抛。
-func RunTurn(ctx context.Context, messages *[]kernel.ChatMessage, deps TurnDeps) error {
-	push := func(m kernel.ChatMessage) { *messages = append(*messages, m) }
-	schemas := kernel.ToolSchemas(deps.Tools)
+func (d TurnDeps) emit(e kernel.AgentEvent) {
+	if d.OnEvent != nil {
+		d.OnEvent(e)
+	}
+}
 
-	for round := 0; round < MaxToolRounds; round++ {
-		res, err := deps.Provider.Chat(ctx, *messages, kernel.ChatOptions{Tools: schemas, OnText: deps.OnText, OnUsage: deps.OnUsage})
+// RunTurn 的所有消息出口都先写入历史，再向壳发送可观察的事件。
+func RunTurn(ctx context.Context, messages *[]kernel.ChatMessage, d TurnDeps) error {
+	if d.MaxRounds <= 0 {
+		d.MaxRounds = MaxToolRounds
+	}
+	if d.compactBudget == nil {
+		budget := 2
+		d.compactBudget = &budget
+	}
+	state := &TurnState{Context: ctx, App: d.App, Messages: messages, Emit: d.emit}
+	push := func(m kernel.ChatMessage) {
+		*messages = append(*messages, m)
+		if d.OnMessage != nil {
+			d.OnMessage(m)
+		}
+	}
+	repair := func() {
+		n := len(*messages)
+		for _, m := range FixDanglingToolCalls(*messages)[n:] {
+			push(m)
+		}
+	}
+	defer repair()
+	opts := kernel.ChatOptions{
+		Tools: kernel.ToolSchemas(d.Tools),
+		OnText: func(delta string) {
+			d.emit(kernel.AgentEvent{Type: kernel.EvTextDelta, Delta: delta})
+			if d.OnText != nil {
+				d.OnText(delta)
+			}
+		},
+		OnUsage: func(u kernel.Usage) {
+			d.emit(kernel.AgentEvent{Type: kernel.EvUsage, PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens})
+			if d.OnUsage != nil {
+				d.OnUsage(u)
+			}
+		},
+	}
+	summary := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !summary && state.ModelCalls >= d.MaxRounds {
+			d.emit(kernel.AgentEvent{Type: kernel.EvLimit, Kind: "model_calls", Limit: d.MaxRounds, Behavior: "summarize"})
+			summary = true
+		}
+		if d.App != nil && d.App.Config != nil {
+			at := "model_call"
+			if state.ModelCalls == 0 {
+				at = "turn_start"
+			}
+			view := *d.App
+			view.Messages = *messages
+			if d.child {
+				view.Store = nil
+			}
+			err := govern(ctx, &view, d.compactBudget, at, d.emit)
+			*messages = view.Messages
+			if err != nil {
+				return err
+			}
+		}
+		jump := state.hooks(d.Middleware, nil)
+		if jump == End {
+			return nil
+		}
+		if jump == Summarize && !summary {
+			summary = true
+			continue
+		}
+		if summary {
+			opts.Tools = nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		res, err := d.Provider.Chat(ctx, *messages, opts)
 		if err != nil {
 			return err
 		}
-
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		state.ModelCalls++
 		push(res.Message)
-
+		jump = state.hooks(d.Middleware, &res)
+		if summary || jump == End {
+			return nil
+		}
+		if jump == Summarize {
+			repair()
+			summary = true
+			continue
+		}
 		if len(res.Message.ToolCalls) == 0 {
 			return nil
 		}
-
 		for _, call := range res.Message.ToolCalls {
-			args := map[string]any{}
-			if parsed := parseArgs(call.Function.Arguments); parsed != nil {
-				args = parsed
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-
-			tool := findTool(deps.Tools, call.Function.Name)
+			name := call.Function.Name
+			tool := findTool(d.Tools, name)
+			args, kind, detail, reply := checkArgs(tool, call.Function.Arguments, res.FinishReason)
 			if tool == nil {
-				push(kernel.ChatMessage{
-					Role:       "tool",
-					ToolCallID: call.ID,
-					Content: kernel.StrPtr(fmt.Sprintf("错误：未知工具 %s。可用工具：%s",
-						call.Function.Name, toolNames(deps.Tools))),
-				})
-
+				kind = "unknown_tool"
+				detail = fmt.Sprintf("未知工具 %s。可用工具：%s", name, toolNames(d.Tools))
+				reply = "错误：" + detail
+			}
+			result := func(value string) {
+				push(kernel.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: kernel.StrPtr(value)})
+			}
+			if kind != "" {
+				result(reply)
+				d.emit(kernel.AgentEvent{Type: kernel.EvToolError, CallID: call.ID, Name: name, Kind: kind, Detail: detail})
 				continue
 			}
-			// Plan Mode（只读规划）：写类工具拒绝执行，引导模型产出计划；
-			// 判定在白名单与权限询问之前——不执行、不触发确认、不发 tool_call 事件
-			if deps.App != nil && deps.App.PlanMode != nil && deps.App.PlanMode.Value && tool.NeedsPermission {
-				denyText := "当前处于 Plan Mode（只读规划）：禁止执行写类操作。请继续只读探索，并输出一份分步计划；完成后告知用户用 /plan 切回普通模式执行。"
-				push(kernel.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: kernel.StrPtr(denyText)})
-
-				if deps.OnToolResult != nil {
-					deps.OnToolResult(call.ID, tool.Name, denyText, 0)
-				}
-
-				continue
+			outcome := d.invoke(state, ToolInvocation{Call: call, Tool: tool, Args: args})
+			if outcome.Denied && ctx.Err() != nil {
+				return ctx.Err()
 			}
-
-			if deps.OnToolCall != nil {
-				deps.OnToolCall(call.ID, tool.Name, args)
+			result(outcome.Content)
+			output := outcome.Content
+			if outcome.Denied {
+				output = "（用户已拒绝）"
 			}
-
-			// 白名单优先（SkipPermission 声明受信）→ 闸门逐次确认
-			allowed := true
-
-			if tool.NeedsPermission && deps.Check != nil {
-				trusted := tool.SkipPermission != nil && tool.SkipPermission(args, deps.App)
-				if !trusted {
-					allowed = deps.Check(tool.Name, tool.Preview(args))
-				}
-			}
-
-			if !allowed {
-				push(kernel.ChatMessage{
-					Role:       "tool",
-					ToolCallID: call.ID,
-					Content:    kernel.StrPtr("用户拒绝了本次操作。请询问用户怎么办，或换一种方式；不要未经允许重试同样的操作。"),
-				})
-
-				if deps.OnToolResult != nil {
-					deps.OnToolResult(call.ID, tool.Name, "（用户已拒绝）", 0)
-				}
-
-				continue
-			}
-
-			start := time.Now()
-			result := tool.Run(ctx, args)
-			ms := time.Since(start).Milliseconds()
-
-			push(kernel.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: kernel.StrPtr(result)})
-
-			if deps.OnToolResult != nil {
-				deps.OnToolResult(call.ID, tool.Name, result, ms)
+			d.emit(kernel.AgentEvent{Type: kernel.EvToolResult, CallID: call.ID, Name: name, Summary: firstLine(output), Output: output, Ms: int(outcome.Ms)})
+			if d.OnToolResult != nil {
+				d.OnToolResult(call.ID, name, output, outcome.Ms)
 			}
 		}
 	}
-
-	// 轮次熔断：不带工具再要一次总结，防止无限打转
-	res, err := deps.Provider.Chat(ctx, *messages, kernel.ChatOptions{OnText: deps.OnText, OnUsage: deps.OnUsage})
-	if err != nil {
-		return err
-	}
-
-	push(res.Message)
-
-	return nil
 }
 
-// parseArgs 工具参数 JSON → map；非法参数返回 nil（落下去让工具的"错误"文本纠正模型）。
-func parseArgs(raw string) map[string]any {
-	if raw == "" {
-		return nil
+func (d TurnDeps) invoke(s *TurnState, c ToolInvocation) ToolOutcome {
+	if d.App != nil && d.App.PlanMode != nil && d.App.PlanMode.Value && c.Tool.NeedsPermission {
+		return ToolOutcome{Content: "当前处于 Plan Mode（只读规划）：禁止执行写类操作。请继续只读探索，并输出一份分步计划；完成后告知用户用 /plan 切回普通模式执行。"}
 	}
-
-	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil || m == nil {
-		return nil
+	next := func() ToolOutcome {
+		d.emit(kernel.AgentEvent{Type: kernel.EvToolCall, CallID: c.Call.ID, Name: c.Tool.Name, Args: c.Args})
+		if d.OnToolCall != nil {
+			d.OnToolCall(c.Call.ID, c.Tool.Name, c.Args)
+		}
+		if !d.permit(s.Context, c.Tool, c.Args) || s.Context.Err() != nil {
+			return ToolOutcome{Denied: true, Content: "用户拒绝了本次操作。请询问用户怎么办，或换一种方式；不要未经允许重试同样的操作。"}
+		}
+		start := time.Now()
+		s.ToolCalls++
+		ctx := context.WithValue(s.Context, toolContextKey{}, toolContext{deps: d, id: c.Call.ID})
+		return ToolOutcome{Content: c.Tool.Run(ctx, c.Args), Ms: time.Since(start).Milliseconds()}
 	}
+	for _, mw := range slices.Backward(d.Middleware) {
+		if mw.WrapToolCall != nil {
+			inner := next
+			next = func() ToolOutcome { return mw.WrapToolCall(s, c, inner) }
+		}
+	}
+	return next()
+}
 
-	return m
+func checkArgs(t *kernel.ToolDef, raw, finish string) (args map[string]any, kind, detail, reply string) {
+	if t == nil {
+		return
+	}
+	required, _ := t.Parameters["required"].([]string)
+	if fields, ok := t.Parameters["required"].([]any); ok {
+		for _, f := range fields {
+			if name, ok := f.(string); ok {
+				required = append(required, name)
+			}
+		}
+	}
+	switch {
+	case finish == "length":
+		kind, detail = "truncated_args", "模型响应因 max_tokens 被截断，工具参数不完整"
+	case json.Unmarshal([]byte(raw), &args) != nil || args == nil:
+		kind, detail = "invalid_args", "参数必须是合法的 JSON 对象"
+	default:
+		props, _ := t.Parameters["properties"].(map[string]any)
+		for _, k := range required {
+			v, ok := args[k]
+			if !ok {
+				kind, detail = "schema_mismatch", "缺少必需字段："+k
+				break
+			}
+			prop, _ := props[k].(map[string]any)
+			typ, _ := prop["type"].(string)
+			valid := true
+			switch typ {
+			case "string":
+				_, valid = v.(string)
+			case "number":
+				_, valid = v.(float64)
+			case "integer":
+				n, ok := v.(float64)
+				valid = ok && math.Trunc(n) == n
+			case "boolean":
+				_, valid = v.(bool)
+			case "array":
+				_, valid = v.([]any)
+			case "object":
+				_, valid = v.(map[string]any)
+			}
+			if !valid {
+				kind, detail = "schema_mismatch", "必需字段 "+k+" 应为 "+typ+" 类型"
+				break
+			}
+		}
+	}
+	if kind != "" {
+		if len(required) == 0 {
+			required = []string{"（无）"}
+		}
+		if raw == "" {
+			raw = "（空）"
+		}
+		if r := []rune(raw); len(r) > 200 {
+			raw = string(r[:200]) + "…"
+		}
+		reply = fmt.Sprintf("工具 %s 未执行：参数校验失败（%s：%s）。原始参数（前 200 字符）：%s。必需字段：%s。请重新生成完整、合法的参数后重试。", t.Name, kind, detail, raw, strings.Join(required, "、"))
+	}
+	return
 }
 
 func findTool(tools []*kernel.ToolDef, name string) *kernel.ToolDef {

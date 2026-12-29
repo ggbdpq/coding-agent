@@ -26,7 +26,7 @@ func HelpCmd() *kernel.CommandDef {
 	return &kernel.CommandDef{
 		Name: "help", Usage: "/help", Summary: "显示本帮助",
 		Run: func(app *kernel.App, _ []string) kernel.CommandOutcome {
-			fmt.Println(HelpText(app))
+			app.Println(HelpText(app))
 			return kernel.CommandOutcome{}
 		},
 	}

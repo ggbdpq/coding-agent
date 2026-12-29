@@ -26,6 +26,13 @@ func patchSetup(t *testing.T) (dir, a, b string) {
 	return dir, a, b
 }
 
+func TestMalformedPatchMustNotErase(t *testing.T) {
+	_, a, _ := patchSetup(t)
+	got := NewApplyPatch().Run(t.Context(), map[string]any{"edits": []any{map[string]any{"file_path": a, "old_string": "alpha"}}})
+	if !strings.Contains(got, "预验未通过") || readFileFor(t, a) != "alpha\nbeta\n" {
+		t.Fatalf("缺少 new_string 时不能视作删除，got %s", got)
+	}
+}
 func TestApplyPatchMultiFileOneShot(t *testing.T) {
 	_, a, b := patchSetup(t)
 

@@ -20,7 +20,7 @@ func runRg(ctx context.Context, rgArgs []string, maxRunes int) string {
 	}
 
 	cmd := exec.CommandContext(ctx, "rg", rgArgs...) //nolint:gosec // 程序固定为 rg、无 shell，模型参数只作为 argv（grep 的 pattern 在 -- 之后）
-	cmd.Dir = cwd
+	cmd.Dir = workspace(ctx, cwd)
 
 	var stdout limitedBuffer
 

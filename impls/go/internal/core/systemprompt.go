@@ -32,8 +32,8 @@ func homeDir() string {
 }
 
 // SkillIndex 技能索引：列出技能目录中每个 .md 的名字与首行说明；无任何条目返回空串。
-func SkillIndex(dirs []string) string {
-	var lines []string
+func DiscoverSkills(dirs []string) []map[string]any {
+	skills := []map[string]any{}
 
 	for _, rawDir := range dirs {
 		dir, err := filepath.Abs(rawDir)
@@ -41,10 +41,15 @@ func SkillIndex(dirs []string) string {
 			continue
 		}
 
-		if _, err := os.Stat(dir); err != nil {
+		if real, err := CheckedPath(dir); err != nil || !sameDirectory(real, dir) {
 			continue // 目录不存在跳过
 		}
 
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			fmt.Fprintf(os.Stderr, "skill 索引：跳过不可读目录 %s\n", dir)
+			continue
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -59,7 +64,8 @@ func SkillIndex(dirs []string) string {
 
 		for _, entry := range entries {
 			name := entry.Name()
-			if !strings.HasSuffix(name, ".md") {
+			info, err := entry.Info()
+			if err != nil || !info.Mode().IsRegular() || !strings.HasSuffix(name, ".md") {
 				continue
 			}
 
@@ -74,11 +80,24 @@ func SkillIndex(dirs []string) string {
 				desc = firstHeadingDesc(data)
 			} // 读不了就只列名字
 
-			lines = append(lines, fmt.Sprintf("- %s/%s：%s（用 read 工具按需读取全文）",
-				filepath.Base(dir), name, desc))
+			skills = append(skills, map[string]any{"name": name, "description": desc, "path": full})
 		}
 	}
 
+	return skills
+}
+
+func sameDirectory(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
+func SkillIndex(dirs []string) string {
+	var lines []string
+	for _, skill := range DiscoverSkills(dirs) {
+		dir := filepath.Dir(skill["path"].(string))
+		lines = append(lines, fmt.Sprintf("- %s/%s：%s（用 read 工具按需读取全文）",
+			filepath.Base(dir), skill["name"], skill["description"]))
+	}
 	if len(lines) == 0 {
 		return ""
 	}
@@ -106,7 +125,14 @@ func firstHeadingDesc(data []byte) string {
 }
 
 // BuildSystemPrompt 拼装 system 提示词。
-func BuildSystemPrompt(cwd string) string {
+func BuildSystemPrompt(cwd string, dataDir ...string) string {
+	dir := os.Getenv("GCODE_DATA_DIR")
+	if len(dataDir) > 0 {
+		dir = dataDir[0]
+	}
+	if dir == "" {
+		dir = filepath.Join(homeDir(), ".gcode")
+	}
 	today := time.Now().Format("2006-01-02")
 
 	parts := []string{
@@ -122,7 +148,7 @@ func BuildSystemPrompt(cwd string) string {
 		"- 找不到文件时先用 glob/grep 定位，不要瞎猜路径。",
 		"- 回答用简体中文，简洁直接。",
 	}
-	if global := readIfExists(filepath.Join(homeDir(), ".gcode", "AGENTS.md")); global != "" {
+	if global := readIfExists(filepath.Join(dir, "AGENTS.md")); global != "" {
 		parts = append(parts, "", "# 用户全局指令（~/.gcode/AGENTS.md）", global)
 	}
 
@@ -130,10 +156,10 @@ func BuildSystemPrompt(cwd string) string {
 		parts = append(parts, "", "# 项目指令（AGENTS.md）", project)
 	}
 
-	var skillDirs []string
-	if home := homeDir(); home != "" {
-		skillDirs = append(skillDirs, filepath.Join(home, ".gcode", "skills"))
+	if memory := readIfExists(filepath.Join(dir, "memory.md")); memory != "" {
+		parts = append(parts, "", "# 用户记忆", memory)
 	}
+	skillDirs := []string{filepath.Join(dir, "skills")}
 
 	skillDirs = append(skillDirs, filepath.Join(cwd, ".gcode", "skills"))
 	if skills := SkillIndex(skillDirs); skills != "" {

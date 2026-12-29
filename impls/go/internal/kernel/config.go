@@ -14,9 +14,16 @@ import (
 
 // Config 装配所需的全部配置。
 type Config struct {
-	APIKey  string
-	BaseURL string
-	Model   string
+	InvalidFile   bool
+	Workspace     string
+	Desktop       bool
+	ConfigError   string
+	MaxToolRounds int
+	Subagent      bool
+	APIKey        string   `json:"-"`
+	ProfileKeys   []string `json:"-"`
+	BaseURL       string
+	Model         string
 	// Protocol 仅显式配置（GCODE_PROTOCOL / config.json）时非空；否则由 provider 插件按 URL 自动识别
 	Protocol Protocol
 	// Approval 审批策略（R4）：normal=写类逐次确认（默认）；never=全部免确认（--yolo 等价）。
@@ -31,6 +38,9 @@ type Config struct {
 
 // fileConfig ~/.gcode/config.json 的形状（与 tcode 完全一致）。
 type fileConfig struct {
+	MaxToolRounds  int      `json:"maxToolRounds"`
+	Subagent       bool     `json:"subagent"`
+	ContextLimit   int      `json:"contextLimit"`
 	APIKey         string   `json:"apiKey"`
 	BaseURL        string   `json:"baseUrl"`
 	Model          string   `json:"model"`
@@ -49,34 +59,70 @@ func readJSONConfig(dir string) (fileConfig, error) {
 		return fileConfig{}, fmt.Errorf("~/.gcode/config.json 读取失败：%w", err)
 	}
 
-	var fc fileConfig
+	var fc *fileConfig
 	if err := json.Unmarshal(data, &fc); err != nil {
 		return fileConfig{}, fmt.Errorf("~/.gcode/config.json 解析失败：%w", err)
 	}
+	if fc == nil || (fc.Protocol != "" && fc.Protocol != "openai" && fc.Protocol != "anthropic") ||
+		(fc.Approval != "" && fc.Approval != "normal" && fc.Approval != "never") {
+		return fileConfig{}, fmt.Errorf("config.json 的格式或字段无效")
+	}
 
-	return fc, nil
+	fc.APIKey, err = UnprotectAPIKey(fc.APIKey)
+	if err != nil {
+		return fileConfig{}, fmt.Errorf("模型密钥解密失败：%w", err)
+	}
+	return *fc, nil
 }
 
 // LoadConfig 按优先级（环境变量 > 配置文件）加载配置；缺关键项时报中文指路。
-func LoadConfig() (*Config, error) {
+func LoadConfig() (*Config, error)                { return loadConfig(false, false) }
+func LoadWebConfig(desktop bool) (*Config, error) { return loadConfig(true, desktop) }
+
+func loadConfig(web, desktop bool) (*Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("找不到用户主目录：%w", err)
 	}
 
-	dir := filepath.Join(home, ".gcode")
-
-	fc, err := readJSONConfig(dir)
+	dir, err := filepath.Abs(firstNonEmpty(os.Getenv("GCODE_DATA_DIR"), filepath.Join(home, ".gcode")))
+	if err != nil {
+		return nil, err
+	}
+	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
 
-	apiKey := firstNonEmpty(os.Getenv("GCODE_API_KEY"), fc.APIKey)
+	fc, err := readJSONConfig(dir)
+	invalidFile := err != nil
+	if invalidFile && !web {
+		return nil, err
+	}
+
 	baseURL := strings.TrimRight(firstNonEmpty(os.Getenv("GCODE_BASE_URL"), fc.BaseURL), "/")
+	apiKey := os.Getenv("GCODE_API_KEY")
+	if apiKey == "" && baseURL == strings.TrimRight(fc.BaseURL, "/") {
+		apiKey = fc.APIKey
+	}
 	model := firstNonEmpty(os.Getenv("GCODE_MODEL"), fc.Model)
 
-	contextLimit := 100_000
-	if n, err := strconv.Atoi(os.Getenv("GCODE_CONTEXT_LIMIT")); err == nil && n != 0 {
+	maxRounds := fc.MaxToolRounds
+	if n, err := strconv.Atoi(os.Getenv("GCODE_MAX_TOOL_ROUNDS")); err == nil && n > 0 {
+		maxRounds = n
+	}
+	if maxRounds < 1 {
+		maxRounds = 40
+	}
+	subagent := fc.Subagent
+	if v, ok := os.LookupEnv("GCODE_SUBAGENT"); ok {
+		subagent = v == "1" || v == "on"
+	}
+	contextLimit := fc.ContextLimit
+	if contextLimit <= 0 {
+		contextLimit = 100000
+	}
+	if n, err := strconv.Atoi(os.Getenv("GCODE_CONTEXT_LIMIT")); err == nil && n > 0 {
 		contextLimit = n
 	}
 
@@ -137,17 +183,27 @@ func LoadConfig() (*Config, error) {
 		}
 	}
 
-	if len(missing) > 0 {
-		return nil, fmt.Errorf(
+	var configError string
+	// 未设置模型的桌面首启由 ready=false 引导，保留不完整或损坏配置的错误。
+	if len(missing) > 0 && !(desktop && len(missing) == 3) {
+		err := fmt.Errorf(
 			"缺少模型配置：%s。\n"+
 				"设置方式（二选一）：\n"+
 				"  1. 环境变量：export GCODE_API_KEY=sk-xxx GCODE_BASE_URL=https://xxx/v1 GCODE_MODEL=模型名\n"+
 				"  2. 配置文件：~/.gcode/config.json 写 {\"apiKey\":\"...\",\"baseUrl\":\"...\",\"model\":\"...\"}\n"+
 				"任何 OpenAI 兼容端点都可以（本地中转、云 API 均可）。", strings.Join(missing, "、"),
 		)
+		if !web {
+			return nil, err
+		}
+		configError = err.Error()
 	}
 
-	return &Config{
+	if invalidFile {
+		configError = "config.json 的格式或字段无效，请在模型设置中重新保存"
+	}
+	return &Config{InvalidFile: invalidFile,
+		Workspace: cwd, Desktop: desktop, ConfigError: configError, MaxToolRounds: maxRounds, Subagent: subagent,
 		APIKey:         apiKey,
 		BaseURL:        baseURL,
 		Model:          model,

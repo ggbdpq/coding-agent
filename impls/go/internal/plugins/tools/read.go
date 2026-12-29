@@ -31,17 +31,20 @@ func NewRead() *kernel.ToolDef {
 		},
 		NeedsPermission: false,
 		Preview:         func(args map[string]any) string { return "read " + argString(args, "file_path") },
-		Run:             func(_ context.Context, args map[string]any) string { return runRead(args) },
+		Run:             runRead,
 	}
 }
 
-func runRead(args map[string]any) string {
+func runRead(ctx context.Context, args map[string]any) string {
 	file := argString(args, "file_path")
 	if file == "" {
 		return "错误：缺少 file_path"
 	}
 
-	abs := ResolvePath(file).Abs
+	abs, ok := toolPath(ctx, file, true)
+	if !ok {
+		return "错误：文件路径超出工作区"
+	}
 
 	st, err := os.Stat(abs)
 	if err != nil {
@@ -52,6 +55,9 @@ func runRead(args map[string]any) string {
 		return fmt.Sprintf("错误：%s 是目录，请用 glob 列文件", file)
 	}
 
+	if !st.Mode().IsRegular() {
+		return "错误：只支持普通文件"
+	}
 	if st.Size() > readMaxBytes {
 		return fmt.Sprintf("错误：文件过大（%d 字节，上限 %d），请用 offset/limit 分段读取", st.Size(), readMaxBytes)
 	}
@@ -63,6 +69,14 @@ func runRead(args map[string]any) string {
 
 	lines := strings.Split(string(data), "\n")
 	total := len(lines)
+	for _, k := range []string{"offset", "limit"} {
+		if v, ok := args[k]; ok {
+			n, ok := v.(float64)
+			if !ok || n < 1 || n != float64(int(n)) {
+				return "错误：offset 和 limit 必须是正整数"
+			}
+		}
+	}
 	offset := int(argNumber(args, "offset", 1)) - 1
 
 	start := offset
@@ -79,7 +93,7 @@ func runRead(args map[string]any) string {
 		limit = 1
 	}
 
-	end := start + limit
+	end := start + min(total, limit)
 	if end > total {
 		end = total
 	}

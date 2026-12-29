@@ -12,6 +12,7 @@ import (
 	"gcode/internal/kernel"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +21,7 @@ import (
 type OpenAIProvider struct {
 	baseURL string
 	apiKey  string
+	config  *kernel.Config
 	model   string
 	client  *http.Client
 }
@@ -30,7 +32,7 @@ func NewOpenAI(baseURL, apiKey, model string) *OpenAIProvider {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		model:   model,
-		client:  &http.Client{},
+		client:  modelHTTPClient(),
 	}
 }
 
@@ -51,13 +53,17 @@ type openaiRequest struct {
 
 // openaiChunk 流式响应分片的形状（只取关心的字段）。
 type openaiChunk struct {
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 	// usage 随流末尾分片到达（stream_options.include_usage），此时 choices 常为空
 	Usage *struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
 	} `json:"usage"`
 	Choices []struct {
-		Delta struct {
+		FinishReason string `json:"finish_reason"`
+		Delta        struct {
 			Content   string `json:"content"`
 			ToolCalls []struct {
 				Index    int    `json:"index"`
@@ -111,16 +117,20 @@ func (p *OpenAIProvider) attempt(ctx context.Context, messages []kernel.ChatMess
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return kernel.CompletionResult{}, httpStatusError(resp, true, 500)
+		return kernel.CompletionResult{}, httpStatusError(resp, errorKeys(p.apiKey, p.config))
 	}
 
 	// 流式增量装配：正文直接累加；工具调用按 index 分槽拼装碎片
 	var content strings.Builder
 
 	calls := map[int]*callSlot{}
+	finish := ""
+	done := false
+	var usage kernel.Usage
 
 	for data := range SSEData(ctx, resp.Body) {
 		if data == "[DONE]" {
+			done = true
 			break
 		}
 
@@ -132,19 +142,25 @@ func (p *OpenAIProvider) attempt(ctx context.Context, messages []kernel.ChatMess
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			continue // 非 JSON 行（注释、心跳）直接跳过
 		}
-		// usage 分片（R5）：choices 为空也带 token 用量，必须先于 choices 判空消费
-		if chunk.Usage != nil && opts.OnUsage != nil &&
-			(chunk.Usage.PromptTokens > 0 || chunk.Usage.CompletionTokens > 0) {
-			opts.OnUsage(kernel.Usage{
-				PromptTokens:     chunk.Usage.PromptTokens,
-				CompletionTokens: chunk.Usage.CompletionTokens,
-			})
+		if chunk.Error != nil {
+			return kernel.CompletionResult{}, errors.New("流内错误：" + redact(chunk.Error.Message, errorKeys(p.apiKey, p.config)))
 		}
-
+		if chunk.Usage != nil {
+			// 服务可能先发用量，再挂起等待结束帧。及时结算逐项累计增量，重复帧不重计。
+			delta := kernel.Usage{PromptTokens: max(0, chunk.Usage.PromptTokens-usage.PromptTokens), CompletionTokens: max(0, chunk.Usage.CompletionTokens-usage.CompletionTokens)}
+			usage.PromptTokens += delta.PromptTokens
+			usage.CompletionTokens += delta.CompletionTokens
+			if opts.OnUsage != nil && delta != (kernel.Usage{}) {
+				opts.OnUsage(delta)
+			}
+		}
 		if len(chunk.Choices) == 0 {
 			continue
 		}
 
+		if reason := chunk.Choices[0].FinishReason; reason != "" {
+			finish = reason
+		}
 		delta := chunk.Choices[0].Delta
 		if delta.Content != "" {
 			content.WriteString(delta.Content)
@@ -173,6 +189,13 @@ func (p *OpenAIProvider) attempt(ctx context.Context, messages []kernel.ChatMess
 				slot.args += tc.Function.Arguments
 			}
 		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return kernel.CompletionResult{}, err
+	}
+	if !done && finish == "" {
+		return kernel.CompletionResult{}, errors.New("模型流意外中断，未收到结束标记")
 	}
 
 	indexes := make([]int, 0, len(calls))
@@ -206,7 +229,14 @@ func (p *OpenAIProvider) attempt(ctx context.Context, messages []kernel.ChatMess
 
 	msg := kernel.ChatMessage{Role: "assistant", Content: nilOrText(content.String()), ToolCalls: toolCalls}
 
-	return kernel.CompletionResult{Message: msg}, nil
+	switch finish {
+	case "function_call":
+		finish = "tool_calls"
+	case "tool_calls", "length", "stop", "content_filter":
+	default:
+		finish = "unknown"
+	}
+	return kernel.CompletionResult{Message: msg, FinishReason: finish}, nil
 }
 
 // nilOrText 空串 → nil（线格式 content:null，对齐 tcode 的 `content || null`）。
@@ -218,11 +248,33 @@ func nilOrText(s string) *string {
 	return kernel.StrPtr(s)
 }
 
-// httpStatusError 非 2xx 响应 → 错误；min429/min5xx 及以上的状态码标记可重试。
-func httpStatusError(resp *http.Response, retry429 bool, retry5xx int) error {
+func modelHTTPClient() *http.Client {
+	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// 凭证有公共前缀时，先替换完整长串。不要修改活跃配置中的顺序。
+func errorKeys(active string, cfg *kernel.Config) []string {
+	keys := []string{active}
+	if cfg != nil {
+		keys = append(keys, cfg.ProfileKeys...)
+	}
+	slices.SortFunc(keys, func(a, b string) int { return len(b) - len(a) })
+	return keys
+}
+func redact(s string, keys []string) string {
+	for _, key := range keys {
+		if key != "" {
+			s = strings.ReplaceAll(s, key, "[凭证已隐藏]")
+		}
+	}
+	return s
+}
+
+// 读取窗口必须容纳完整凭证，先脱敏再截取可显示的错误信息。
+func httpStatusError(resp *http.Response, keys []string) error {
 	brief := ""
-	if data, err := io.ReadAll(io.LimitReader(resp.Body, 4096)); err == nil {
-		brief = string(data)
+	if data, err := io.ReadAll(io.LimitReader(resp.Body, 4096+int64(len(keys[0])))); err == nil {
+		brief = redact(string(data), keys)
 	}
 
 	if r := []rune(brief); len(r) > 300 {
@@ -231,7 +283,7 @@ func httpStatusError(resp *http.Response, retry429 bool, retry5xx int) error {
 
 	msg := fmt.Sprintf("HTTP %d：%s", resp.StatusCode, brief)
 
-	retryable := (retry429 && resp.StatusCode == 429) || resp.StatusCode >= retry5xx
+	retryable := resp.StatusCode == 429 || resp.StatusCode >= 500
 	if retryable {
 		return &RetryableError{msg}
 	}
@@ -244,6 +296,8 @@ var OpenAIPlugin = &kernel.ProviderDef{
 	Name:    "openai",
 	Matches: func(string) bool { return true },
 	Create: func(config *kernel.Config) kernel.ChatClient {
-		return NewOpenAI(config.BaseURL, config.APIKey, config.Model)
+		client := NewOpenAI(config.BaseURL, config.APIKey, config.Model)
+		client.config = config
+		return client
 	},
 }

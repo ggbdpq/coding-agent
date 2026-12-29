@@ -1,0 +1,36 @@
+import { open, expect, test } from "nsh/test";
+import { conversation } from "./contract";
+
+test("真实 CLI 配置、流式首段、写入审批和关闭确认", async () => {
+  const app = await open("./Dev.tsx", {network:"live", width:1100, height:780});
+  await app.waitFor("text:模型未配置", {timeout:18000});
+  await app.press("text:设置");
+  await app.press("text:模型设置");
+  await app.type("id:endpoint","ENDPOINT");
+  await app.type("id:model","offline");
+  await app.type("id:key","TEST_KEY");
+  await app.press("text:保存配置");
+  await app.waitFor("text:已连接");
+  await conversation(app);
+  await app.type("id:draft","写入");
+  await app.press("id:send");
+  await app.waitFor("text:仅允许一次");
+  await app.window("main").pressClose();
+  await app.waitFor("text:继续工作");
+  await app.press("text:继续工作");
+  expect(app.texts()).toContain("仅允许一次");
+  await app.press("text:仅允许一次");
+  await app.waitFor("text:写入完成");
+  await app.waitFor("id:send");
+  expect(app.texts()).toContain("native.txt");
+  expect(app.texts()).toContain("已写入 native.txt（4 字符 / 1 行）");
+  expect(app.texts()).toContain("查看变更");
+  await app.type("id:draft","未发草稿");
+  await app.press("text:新建会话");
+  await app.waitFor("text:今天想写点什么？");
+  expect(app.value("id:draft")).toBe("");
+  await app.press("id:continue");
+  await app.waitFor("text:写入完成");
+  expect(app.value("id:draft")).toBe("未发草稿");
+  expect(app.count("text:仅允许一次")).toBe(0);
+}, 45000);

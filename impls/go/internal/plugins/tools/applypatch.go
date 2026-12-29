@@ -8,9 +8,11 @@ package tools
 import (
 	"context"
 	"fmt"
+	"gcode/internal/core"
 	"gcode/internal/kernel"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // preparedEdit 预验通过、待写入的一条编辑。
@@ -72,12 +74,12 @@ func NewApplyPatch() *kernel.ToolDef {
 			return fmt.Sprintf("批量补丁：%d 处编辑，涉及 %d 个文件\n%s",
 				len(edits), len(files), strings.Join(lines, "\n"))
 		},
-		Run: func(_ context.Context, args map[string]any) string { return runApplyPatch(args) },
+		Run: runApplyPatch,
 	}
 }
 
 // runApplyPatch 工具壳：两阶段——全量预验（不改磁盘）→ 全部通过才逐条写入。
-func runApplyPatch(args map[string]any) string {
+func runApplyPatch(ctx context.Context, args map[string]any) string {
 	raw, _ := args["edits"].([]any)
 	if len(raw) == 0 {
 		return "错误：edits 不能为空"
@@ -93,7 +95,11 @@ func runApplyPatch(args map[string]any) string {
 		m, _ := e.(map[string]any)
 		file, _ := m["file_path"].(string)
 		oldString, _ := m["old_string"].(string)
-		newString, _ := m["new_string"].(string)
+		newString, valid := m["new_string"].(string)
+		if !valid {
+			errs = append(errs, fmt.Sprintf("#%d：new_string 必须是字符串", i))
+			continue
+		}
 		replaceAll, _ := m["replace_all"].(bool)
 
 		if file == "" || oldString == "" {
@@ -101,7 +107,11 @@ func runApplyPatch(args map[string]any) string {
 			continue
 		}
 
-		abs := ResolvePath(file).Abs
+		abs, ok := toolPath(ctx, file, false)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("#%d：文件路径超出工作区", i))
+			continue
+		}
 		if _, duplicate := cache[abs]; duplicate {
 			errs = append(errs, fmt.Sprintf("#%d：同一文件不能包含多条编辑：%s", i, file))
 			continue
@@ -110,7 +120,7 @@ func runApplyPatch(args map[string]any) string {
 		original, ok := cache[abs]
 		if !ok {
 			data, err := os.ReadFile(abs)
-			if err != nil {
+			if err != nil || !utf8.Valid(data) {
 				errs = append(errs, fmt.Sprintf("#%d：无法读取 %s", i, file))
 				continue
 			}
@@ -144,11 +154,12 @@ func runApplyPatch(args map[string]any) string {
 		return "错误：预验未通过，未写入任何文件。\n" + strings.Join(lines, "\n")
 	}
 
-	// 第二阶段：全部通过，逐文件写入；磁盘错误不提供多文件回滚。
+	changes := make([]kernel.Change, 0, len(prepared))
 	for _, p := range prepared {
-		if err := os.WriteFile(p.abs, []byte(p.next), 0o644); err != nil {
-			return fmt.Sprintf("错误：写入失败：%s", err)
-		}
+		changes = append(changes, kernel.Change{Path: p.abs, Before: []byte(cache[p.abs]), After: []byte(p.next), Existed: true})
+	}
+	if err := core.ApplyChanges(ctx, changes); err != nil {
+		return fmt.Sprintf("错误：写入失败：%s", err)
 	}
 
 	displays := map[string]bool{}

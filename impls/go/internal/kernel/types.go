@@ -61,7 +61,8 @@ func StrPtr(s string) *string { return &s }
 
 // CompletionResult 一次补全的产物。
 type CompletionResult struct {
-	Message ChatMessage `json:"message"`
+	FinishReason string      `json:"finishReason,omitempty"`
+	Message      ChatMessage `json:"message"`
 }
 
 // Usage 一次补全的 token 用量（provider 从协议流里解析，R5）。
@@ -96,16 +97,19 @@ const (
 
 // 规范事件类型（AgentEvent.Type 的全部取值）。
 const (
-	EvTurnStart  = "turn_start"
-	EvUser       = "user"
-	EvTextDelta  = "text_delta"
-	EvToolCall   = "tool_call"
-	EvToolResult = "tool_result"
-	EvPermission = "permission"
-	EvTrimmed    = "trimmed"
-	EvCompact    = "compact"
-	EvUsage      = "usage"
-	EvTurnEnd    = "turn_end"
+	EvTurnStart   = "turn_start"
+	EvUser        = "user"
+	EvTextDelta   = "text_delta"
+	EvToolCall    = "tool_call"
+	EvToolResult  = "tool_result"
+	EvPermission  = "permission"
+	EvTrimmed     = "trimmed"
+	EvCompact     = "compact"
+	EvUsage       = "usage"
+	EvTurnEnd     = "turn_end"
+	EvLimit       = "limit"
+	EvContextEdit = "context_edit"
+	EvToolError   = "tool_error"
 )
 
 // AgentEvent 规范事件流（v1 事件模型）：turn 是唯一生产者，壳/审计/回放是消费者。
@@ -117,9 +121,13 @@ const (
 //	usage{PromptTokens,CompletionTokens}（R5 接入，先占位契约）
 //	turn_end{Reason,Error}
 type AgentEvent struct {
-	Type string
-	ID   string // turn_start 的 uuid / permission 的询问 id
-	Text string // user 的原文
+	Output, Kind, Detail, Behavior, At string
+	Limit                              int
+	Depth                              int
+	ParentCallID                       string
+	Type                               string
+	ID                                 string // turn_start 的 uuid / permission 的询问 id
+	Text                               string // user 的原文
 	// text_delta 正文增量
 	Delta string
 	// tool_call / tool_result / permission 共用

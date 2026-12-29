@@ -1,0 +1,13 @@
+{
+  "name": "Tcode",
+  "id": "dev.tcode.workbench",
+  "version": "0.3.0",
+  "build": 3,
+  "singleInstance": true,
+  "capabilities": {
+    "application": true,
+    "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 1 },
+    "network": { "http": [{ "host": "127.0.0.1", "schemes": ["http"], "methods": ["GET","POST"], "pathPrefixes": ["/t/"] }] },
+    "process": { "execute": ["node.exe"], "env": ["TCODE_DATA_DIR","TCODE_KEYSTORE","TCODE_NSH_CLI","TCODE_NSH_NODE","GCODE_NSH_CLI","GCODE_DATA_DIR","GCODE_KEYSTORE"] }
+  }
+}

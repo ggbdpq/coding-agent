@@ -48,6 +48,9 @@ export async function startWeb(app: App): Promise<void> {
   let usage = { prompt_tokens: 0, completion_tokens: 0 };
   let storageError: string | undefined;
   let pickerOpen = false;
+  let switching = false;
+  let inFlight = 0;
+  let scheduling = false;
   const safeError = (message: string, config = app.config) => [config.apiKey, ...(config.modelProfiles ?? []).map((profile) => profile.apiKey)]
     .filter(Boolean).sort((a, b) => b.length - a.length).reduce((text, key) => text.split(key).join('[凭证已隐藏]'), message);
   const modelProvider = (config: typeof app.config) => {
@@ -486,6 +489,16 @@ export async function startWeb(app: App): Promise<void> {
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
         body = value as Record<string, unknown>;
       } catch { json(res, 400, { error: '请求须为 JSON 对象' }); return; }
+      // 同一事件循环内检查并预留空闲窗口，直到宿主回收进程或撤销准备。
+      if (process.argv.includes('--desktop') && (path === '/runtime/prepare' || path === '/runtime/cancel')) {
+        if (path === '/runtime/prepare' && (inFlight > 1 || switching || busy || queued || pending.size ||
+          pickerOpen || scheduling || automations.anyRunning())) {
+          json(res, 409, { error: '仍有任务或请求正在处理' }); return;
+        }
+        switching = path === '/runtime/prepare';
+        json(res, 200, { ok: true }); return;
+      }
+      if (switching) { json(res, 409, { error: '正在切换后端' }); return; }
     }
 
     if (req.method === 'GET' && path === '/state') { json(res, 200, snapshot()); return; }
@@ -1051,10 +1064,11 @@ export async function startWeb(app: App): Promise<void> {
   }
 
   const server = createServer((req, res) => {
+    inFlight++;
     route(req, res).catch((e: Error) => {
       if (!res.headersSent) res.writeHead(e instanceof ConfigInputError ? 400 : 500, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: safeError(e.message) }));
-    });
+    }).finally(() => { inFlight--; });
   });
 
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -1071,11 +1085,12 @@ export async function startWeb(app: App): Promise<void> {
   ping.unref();
   // 周期任务调度推进；到期时后台执行并广播状态
   const scheduler = setInterval(() => {
-    if (busy) return;
+    if (busy || switching || scheduling) return;
+    scheduling = true;
     void automations.tick(app).then(() => {
       const line = `data: ${JSON.stringify({ type: 'automation', seq: ++seq })}\n\n`;
       for (const res of sseClients) res.write(line);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { scheduling = false; });
   }, 30_000);
   scheduler.unref();
 }

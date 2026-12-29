@@ -8,14 +8,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gcode/internal/core"
 	"gcode/internal/kernel"
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"sync/atomic"
+
 	"time"
 	"unicode/utf8"
 )
@@ -41,6 +42,9 @@ func resolveShell() shellCmd {
 		}
 
 		candidates = append(candidates, `C:\Program Files\Git\bin\bash.exe`)
+		if git, err := exec.LookPath("git"); err == nil && filepath.IsAbs(git) {
+			candidates = append(candidates, filepath.Join(filepath.Dir(git), "..", "bin", "bash.exe"))
+		}
 		for _, b := range candidates {
 			if _, err := os.Stat(b); err == nil {
 				return shellCmd{file: b, args: []string{"-c"}}
@@ -78,6 +82,23 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func bashGrantKey(args map[string]any) string {
+	cmd := argString(args, "command")
+	parts := strings.Fields(cmd)
+	if len(parts) == 0 || strings.ContainsAny(cmd, ";|\x60><&\r\n$()%^!") {
+		return ""
+	}
+	first := parts[0]
+	if strings.ContainsAny(first, "'\"\\/=:*?") {
+		return ""
+	}
+	switch strings.TrimSuffix(strings.ToLower(first), ".exe") {
+	case "bash", "sh", "zsh", "fish", "env", "xargs", "sudo", "eval", "exec", "nohup", "time", "cmd", "powershell", "pwsh", "wsl", "dash", "source", ".", "command":
+		return ""
+	}
+	return "bash:" + first
+}
+
 // NewBash 构造 bash 工具插件。
 func NewBash() *kernel.ToolDef {
 	return &kernel.ToolDef{
@@ -92,6 +113,7 @@ func NewBash() *kernel.ToolDef {
 			"required": []string{"command"},
 		},
 		NeedsPermission: true,
+		GrantKey:        bashGrantKey,
 		Preview: func(args map[string]any) string {
 			cwd, err := os.Getwd()
 			if err != nil {
@@ -118,8 +140,11 @@ func runBash(ctx context.Context, args map[string]any) string {
 		cwd = "."
 	}
 
-	cmd := exec.CommandContext(ctx, shell.file, append(shell.args, command)...)
-	cmd.Dir = cwd
+	timerCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(timerCtx, shell.file, append(shell.args, command)...)
+	core.PrepareCommand(cmd)
+	cmd.Dir = workspace(ctx, cwd)
 
 	var stdout, stderr limitedBuffer
 
@@ -131,36 +156,6 @@ func runBash(ctx context.Context, args map[string]any) string {
 	if err := cmd.Start(); err != nil {
 		return fmt.Sprintf("错误：无法启动 shell（%s）", err)
 	}
-
-	var killed, cancelled atomic.Bool
-
-	killTree := func() {
-		if runtime.GOOS == "windows" && cmd.Process != nil {
-			// Windows 上 kill 杀不掉子进程树，用 taskkill 连坐
-			_ = exec.Command("taskkill", "/pid", strconv.Itoa(cmd.Process.Pid), "/T", "/F").Start()
-		} else if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	}
-
-	timer := time.AfterFunc(time.Duration(timeoutSec)*time.Second, func() {
-		killed.Store(true)
-		killTree()
-	})
-	defer timer.Stop()
-
-	// 用户中止（turnCtx 取消）：CommandContext 只杀直接子进程，这里补杀进程树
-	stopWatch := make(chan struct{})
-	defer close(stopWatch)
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			cancelled.Store(true)
-			killTree()
-		case <-stopWatch:
-		}
-	}()
 
 	waitErr := cmd.Wait()
 	exitCode := 0
@@ -176,9 +171,9 @@ func runBash(ctx context.Context, args map[string]any) string {
 
 	exitStr := fmt.Sprintf("exit=%d", exitCode)
 	switch {
-	case killed.Load():
+	case timerCtx.Err() == context.DeadlineExceeded:
 		exitStr = fmt.Sprintf("exit=timeout（%ds 超时强制终止）", timeoutSec)
-	case cancelled.Load():
+	case ctx.Err() != nil:
 		exitStr = "exit=cancelled（用户中止，已终止命令）"
 	case exitCode < 0:
 		exitStr = fmt.Sprintf("exit=signal:%d", -exitCode)

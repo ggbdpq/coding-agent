@@ -12,8 +12,8 @@ import (
 )
 
 // Builtin 返回全部内置插件（顺序即装配优先级）。
-func Builtin() []kernel.Plugin {
-	return []kernel.Plugin{
+func Builtin(subagent bool) []kernel.Plugin {
+	builtins := []kernel.Plugin{
 		// —— 工具 ——
 		{Tool: tools.NewRead()},
 		{Tool: tools.NewWrite()},
@@ -24,8 +24,11 @@ func Builtin() []kernel.Plugin {
 		{Tool: tools.NewTodo()},
 		{Tool: tools.NewWebFetch()},
 		{Tool: tools.NewApplyPatch()},
+		{Tool: tools.NewMemoryAppend()},
 		// —— 命令（/help 列表按这里的顺序展示） ——
 		{Command: commands.HelpCmd()},
+		{Command: commands.MemoryCmd()},
+		{Command: commands.UndoCmd()},
 		{Command: commands.NewCmd()},
 		{Command: commands.ResumeCmd()},
 		{Command: commands.SessionsCmd()},
@@ -40,5 +43,10 @@ func Builtin() []kernel.Plugin {
 		{Provider: providers.OpenAIPlugin},
 		// —— 壳 ——
 		{Shell: shell.Repl()},
+		{Shell: shell.Web()},
 	}
+	if subagent {
+		builtins = append(builtins, kernel.Plugin{Tool: tools.NewTask()})
+	}
+	return builtins
 }

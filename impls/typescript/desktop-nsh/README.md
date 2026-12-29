@@ -1,0 +1,97 @@
+# Tcode 原生工作台（Windows 10）
+
+首装默认 TypeScript，顶栏可切换 Go。TypeScript 需要本机 Node **>=24.21.0 且 <25**。便携包自带 gcode.exe，没有 Node 时可直接在错误页选 Go。构建需 Go 1.26、NSH 0.11.1、Windows x64 运行时，测试还需要 Node 24。请避免多个进程同时写入同一个后端的数据目录。
+
+**凭证提醒**　Windows 新保存的密钥默认由各自后端使用当前用户的 DPAPI 保护。TypeScript 通过系统 Windows PowerShell 调用，见 [keyring.ts](../src/kernel/keyring.ts)。旧明文配置可继续读取，不自动迁移。显式关闭密钥库会写入明文，仅供临时目录中的隔离测试。不要分享数据目录或把配置纳入项目。
+
+`GCODE_KEYSTORE=off` 和 `TCODE_KEYSTORE=off` 只用于隔离测试。两端独立使用 `GCODE_DATA_DIR`、`TCODE_DATA_DIR`，默认对应用户目录下的 `.gcode`、`.tcode`。切到另一端需单独选择项目和配置模型，共享项目里的真实文件。会话、用量、自动化、授权与密钥不迁移。非活动端暂停调度。
+
+## 工作台 0.3.0
+
+首次启动使用 TypeScript。升级沿用上次成功连接的后端。Ctrl+J 或 Ctrl+N 新建会话，Ctrl+K 搜索，Ctrl+B 收起或展开侧栏，Ctrl+, 打开设置。客户区宽度不超过 840 时，左上角按钮打开抽屉。点顶栏「轨迹」查看工具执行，从「查看差异」返回原消息。右下角显示连接和任务状态。主题、字号和发送快捷键只对当前运行生效。
+
+输入 `/` 查看后端提供的命令。用输入框内的加号选择 Git 变更文件，其他文件可直接输入 `@相对路径`。模型通过当前后端的 read 工具读取引用。运行测试会请求模型核对并执行项目命令，结果以工具回执为准。只读规划下不能撤销或运行测试。只有后端提供写前快照时才显示撤销，需再次确认。扩大审批范围也需要确认。
+
+点停止后先等服务恢复空闲，再核对项目文件。已开始的命令可能在终止前写入。撤销排队与停止当前轮分开操作。
+
+## 启动
+
+以下命令在本目录使用 PowerShell 7 运行。检查 `node -v`，确保 PATH 中排第一的是符合要求的版本。本次机器默认 Node 26.12.1，当前会话可这样切到已安装的 24.x。
+
+```powershell
+$node24 = Get-Command node.exe -All | Where-Object { $_.Version.Major -eq 24 -and $_.Version.Minor -ge 21 } | Select-Object -First 1
+if (!$node24) { throw '请先安装 Node 24.21+ 的 24.x 版本' }
+$env:PATH = (Split-Path $node24.Source) + ';' + $env:PATH
+node -v
+```
+
+**便携版**　把 `Tcode.zip` 完整解压，保留 `Tcode.exe` 同级的 `nsh` 目录。在解压目标目录执行 `& .\Tcode\Tcode.exe`。本次构建的可执行文件也能直接运行。
+
+```powershell
+& .\.nsh\studio\Tcode\Tcode.exe
+```
+
+**开发版**　下载 [NSH v0.11.1 Windows x64](https://github.com/longbridge/nsh/releases/tag/v0.11.1)，用发布页的 SHA256 核对压缩包，解压并将含 `nsh.exe` 的 bin 目录放入 PATH，保留相邻的 runtime。本机验收时只在当前 PowerShell 进程引入临时工具目录，未全局安装。
+
+```powershell
+$cli = Join-Path $env:TEMP 'tcode-nsh-0111\cli\nsh\bin'
+if (Test-Path -LiteralPath "$cli/nsh.exe") { $env:PATH = "$cli;$env:PATH" }
+nsh -V
+.\run.ps1
+```
+
+首次使用点左栏「项目」旁的加号，再打开「模型设置」，填写端点、模型、协议、上下文和密钥。换端点要重填密钥。Enter 发送，Shift+Enter 换行。执行中可排队一条，取消排队不停止当前轮。断线后等「已连接」，先看消息和队列再决定是否重发。
+
+开发脚本从自身目录解析 CLI，在独立目录编译 Go 并为本次运行的绝对路径授权。打包入口使用 `asset:/backend/bin/tcode.js` 和 `asset:/backend/gcode.exe`。Node 从宿主 PATH 的绝对目录解析 `node.exe`，请将可信的 Node 24 放在首位。启动参数为数组。子进程只继承 NSH 基础环境和清单授权的变量。
+
+切换时可等待、取消切换，或明确停止当前任务。服务端确认空闲并暂停调度后客户端才回收自有进程。新后端须在 15 秒内启动并通过 hello 校验。失败后自动尝试原后端，双端不可用可重试或改选。上次成功的选择会保留。草稿按后端、项目和会话隔离，恢复后不会自动发送。切换或关窗前请核对实际文件，停止任务不会撤销已执行的命令。
+
+在本目录设好上述 PATH 后，一键构建并启动便携版。
+
+```powershell
+.\package.ps1
+if ($?) { & .\.nsh\studio\Tcode\Tcode.exe }
+```
+
+新包单独输出到 `.nsh/studio`，保留 `.nsh/phase3` 的实验产物。压测期间普通包与旧包共用单实例 ID。此时用 `.\package.ps1 -Isolated` 和 `.\test\package.ps1 -Isolated` 验收，产物在 `.nsh/studio-isolated`。该选项只分开应用实例和后端选择偏好。手动并行启动前，须为两端指定独立的数据目录。
+
+回退可直接在顶栏选择 TypeScript。如果工作台不可用，关闭它后在本目录运行 `node ..\bin\tcode.js web`。旧版本未必支持新密钥，请优先在新版顶栏切回 TypeScript。无需复制、删除或合并数据。
+
+## 离线验证与打包
+
+使用仓库原有的 TypeScript 7.0.2 或 NSH 管理的编译器。本机首次 `nsh check` 自动下载后找不到 `package/lib/tsc.exe`（os error 3），通过 `NSH_TSC` 指向父工程现有编译器。离线环境须先备好 CLI、Windows runtime、Node 与编译器。
+
+```powershell
+$tsc = Get-Item -Path '../node_modules/.pnpm/@typescript+typescript-win32-x64@7.0.2/node_modules/@typescript/typescript-win32-x64/lib/tsc.exe' -ErrorAction SilentlyContinue
+if ($tsc) { $env:NSH_TSC = $tsc.FullName }
+go build -C ../../go -o "$PWD/.nsh/gcode.exe" ./cmd/gcode
+$env:GIT_CEILING_DIRECTORIES = $env:TEMP
+node --test --test-concurrency=1 test/protocol.mjs test/stream.mjs test/switch.mjs test/prepare.mjs test/cli.mjs test/trajectory.mjs test/windows-backend.mjs test/visual/pixels.test.mjs
+nsh check
+nsh test
+nsh test --target windows
+node test/live.mjs
+node test/live.mjs --dual
+node test/live.mjs --errors
+node test/live.mjs --no-node
+node test/live.mjs --timeout
+.\package.ps1
+.\test\package.ps1
+```
+
+- Node 测试使用独立临时项目、`TCODE_DATA_DIR`、`TCODE_KEYSTORE=off` 和回环假模型。覆盖裸快照、SSE 分包、旧序号、缺口、错误帧、断线恢复、重定向、写入失败、审批与队列、会话重启和进程回收。超时分支用 5 ms 注入时限测试，正常启动等待 15 秒。
+- `nsh test` 与 Windows 测试共享替身。真实窗口测试 `node test/live.mjs` 在临时目录预选空项目，调用 `nsh test --target windows`，由 NSH 启动真实 CLI。只有模型响应由本地服务器提供。与替身共用 [conversation](test/contract.ts)，再验证授权文件、会话文件、关窗取消和草稿隔离。
+- 打包时使用发行版预编译运行时，暂存 bin、src、package.json 和 gcode.exe，输出 `.nsh/studio/Tcode.zip`。包内无需源码检出、node_modules 或 NSH CLI。发行验证把 ZIP 解压到含中文和空格的独立路径，检查资源、偏好、无 Node 运行 Go 和三次关闭后的进程状态。
+- 自动化只使用测试数据。如需手工验收真实文件夹选择，在新 PowerShell 中把 `$env:TCODE_DATA_DIR` 设为新建的临时目录，运行 `.\run.ps1`。选项目 A，再次打开选择器后取消，确认仍为 A。重启后核对最近项目。
+
+## 视觉复验
+
+独立实例用于回归，运行前关闭手动打开的独立实例。先在父工程安装已声明的开发依赖和 Playwright Chromium，将原型放在下载目录，再在本目录执行 `pwsh -NoProfile -File .\test\visual.ps1 -Build`。可通过 `-Prototype` 指定原型路径。两轮 PNG 和指标保存在 `.nsh/visual`。脚本保留原始像素阈值，超差或缺少 125% 环境将返回非零，不更改系统缩放。
+
+## 边界与回退
+
+[Workbench.tsx](Workbench.tsx) 只消费 [RuntimeClient 与状态](runtime.ts)。[host.ts](host.ts) 和 [lifetime.ts](lifetime.ts) 管子进程，[tcode.ts](tcode.ts) 负责认证、协议、投影与重连。只有授权前缀下的回环 GET/POST 可用，拒绝重定向。新连接等待 hello，快照替换历史，流式文本按 32 ms 合并。断线只重连，写请求不自动重放。审批、工具、持久化及队列的最终决定在后端。分工参考 [Maka 的产品装配](https://github.com/apache/maka/tree/main/products/maka) 和 NSH 0.11.1 的 [CLI](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/cli.md)、[进程](https://github.com/longbridge/nsh/blob/v0.11.1/website/modules/standard-modules.md)、[网络](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/networking.md)、[测试](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/testing-and-trace.md)与[打包](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/packaging.md)。
+
+[switch.ts](switch.ts) 串行管理进程代次、空闲预留与回退。[tcode.ts](tcode.ts) 是两端共用的协议实现，按连接代次、会话与工具调用 ID 丢弃过期响应。
+
+回退时先结束当前任务并关闭 NSH。使用原 CLI、Web 或 desktop/ 下的 Tauri 入口。无需更改父工程、迁移会话或清除用户数据。若需要对照两版，请为测试进程另设独立数据目录。

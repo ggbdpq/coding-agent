@@ -2,7 +2,6 @@
 package commands
 
 import (
-	"fmt"
 	"gcode/internal/kernel"
 )
 
@@ -13,9 +12,9 @@ func YoloCmd() *kernel.CommandDef {
 		Run: func(app *kernel.App, _ []string) kernel.CommandOutcome {
 			app.Yolo.Value = !app.Yolo.Value
 			if app.Yolo.Value {
-				fmt.Println(kernel.Yellow("已开启免确认（yolo）。"))
+				app.Println(kernel.Yellow("已开启免确认（yolo）。"))
 			} else {
-				fmt.Println(kernel.Green("已恢复逐次确认。"))
+				app.Println(kernel.Green("已恢复逐次确认。"))
 			}
 
 			return kernel.CommandOutcome{}

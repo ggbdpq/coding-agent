@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"gcode/internal/core"
 	"gcode/internal/kernel"
 	"os"
 	"path/filepath"
@@ -40,11 +41,11 @@ func NewWrite() *kernel.ToolDef {
 			return fmt.Sprintf("写入 %s%s\n%s", argString(args, "file_path"), flag,
 				kernel.Ellipsis(argString(args, "content"), 4000))
 		},
-		Run: func(_ context.Context, args map[string]any) string { return runWrite(args) },
+		Run: runWrite,
 	}
 }
 
-func runWrite(args map[string]any) string {
+func runWrite(ctx context.Context, args map[string]any) string {
 	file := argString(args, "file_path")
 	if file == "" {
 		return "错误：缺少 file_path"
@@ -55,12 +56,19 @@ func runWrite(args map[string]any) string {
 		return "错误：缺少 content"
 	}
 
-	abs := ResolvePath(file).Abs
+	abs, ok := toolPath(ctx, file, false)
+	if !ok {
+		return "错误：文件路径超出工作区"
+	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return fmt.Sprintf("错误：创建父目录失败：%s", err)
 	}
 
-	if err := os.WriteFile(abs, []byte(text), 0o644); err != nil {
+	before, err := os.ReadFile(abs)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Sprintf("错误：读取原文件失败：%s", err)
+	}
+	if err := core.ApplyChanges(ctx, []kernel.Change{{Path: abs, Before: before, After: []byte(text), Existed: err == nil}}); err != nil {
 		return fmt.Sprintf("错误：写入失败：%s", err)
 	}
 

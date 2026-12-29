@@ -7,10 +7,10 @@
 ## 一张图
 
 ```
-cmd/gcode ──装配──▶ kernel ──▶ plugins（清单）──▶ shell(repl)
+cmd/gcode ──装配──▶ plugins（清单）──▶ shell(repl/web)
                       │             │
-                      │             ├── tools/     八个内置工具 + rg/pathguard/netguard 共用件
-                      │             ├── commands/  五条斜杠命令
+                      │             ├── tools/     内置工具 + rg/pathguard/netguard 共用件
+                      │             ├── commands/  斜杠命令
                       │             └── providers   anthropic / openai
                       ▼
                     core/  agentloop · turn · trim · session · permission · systemprompt
@@ -33,8 +33,16 @@ kernel  ←  core  ←  providers / plugins/*  ←  shell  ←  cmd/gcode
 | kernel | `internal/kernel/` | 插件类型+注册表、App 装配、配置、共享工具 | plugin/types/app/config/ui |
 | core | `internal/core/` | agent loop、一轮编排、上下文裁剪、会话、权限、系统提示词 | agentloop/turn/trim/session/permission/systemprompt |
 | providers | `internal/providers/` | 协议客户端 + provider 插件 | openai/anthropic/sse/retry |
-| plugins | `internal/plugins/` | 工具与命令插件 + 显式清单 | tools/×11（8 插件 + rg/pathguard/netguard/args） commands/×5 plugins.go |
-| shell | `internal/shell/` | 交互壳：repl（终端） | repl |
+| plugins | `internal/plugins/` | 工具与命令插件、显式清单 | tools/、commands/、plugins.go |
+| shell | `internal/shell/` | 终端与回环 HTTP、SSE，调用同一核心 | repl、web*、git、profiles*、skills、mcp、automation* |
+
+### 桌面服务
+
+- `cmd/gcode` 区分交互、exec 与 web。桌面以空工作区启动，再从 Go 自己的数据目录恢复。首次启动未填写任何模型字段时，`ready=false` 引导设置，部分缺失及损坏配置仍报告错误。Windows 上活动密钥和档案密钥通过当前用户 DPAPI 保护。
+- `web.go` 检查回环 Host、Origin、随机路径令牌和 1 MiB 请求上限。订阅与 hello 快照共用锁。慢客户端断开后从完整快照重建。桌面通过 HTTP 操作，不能直接读会话文件。
+- `web_turn.go` 在返回受理前占用轮次，模型和工具在锁外运行。审批按请求 ID 等待。排队凭证绑定 sessionId、turnId 和输入 ID。最终快照解除 busy。预留切换和启动定时任务在同一把锁内检查。
+- `web_history.go` 保存模型消息、治理快照和活动流。按项目和会话检索，恢复时先原子发布新文件。审批和授权只在内存中有效。工作区切换后重新装配系统提示和文件变更日志。
+- `internal/mcp` 提供外部工具连接，自动化和工作树管理在 shell 层。网络协议、工具执行和权限检查都在 Go 进程内完成。外部命令另需对应可执行文件。
 
 ## 插件模型
 
@@ -42,10 +50,10 @@ kernel  ←  core  ←  providers / plugins/*  ←  shell  ←  cmd/gcode
 
 | kind | 关键字段 | 现有插件 |
 | --- | --- | --- |
-| tool | Description/Parameters/NeedsPermission/Preview/Run | read write edit bash glob grep todo web_fetch |
-| command | Usage/Summary/Run(app,args)→{Exit?} | help new resume yolo exit |
+| tool | Description/Parameters/NeedsPermission/Preview/Run | read write edit apply_patch bash glob grep todo web_fetch memory_append task |
+| command | Usage/Summary/Run(app,args)→{Exit?} | help new sessions resume yolo approval plan init compact memory undo exit |
 | provider | Matches(baseUrl)/Create(config) | anthropic openai（兜底） |
-| shell | Start(app) | repl |
+| shell | Start(app) | repl web |
 
 装配规则（`internal/plugins/plugins.go` 是唯一清单）：
 

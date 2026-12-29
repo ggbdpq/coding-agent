@@ -11,7 +11,7 @@ export async function pickWorkspace(): Promise<string | null> {
     args = ['-e', 'try\nreturn POSIX path of (choose folder with prompt "选择 tcode 项目目录")\non error number -128\nreturn ""\nend try'];
   } else if (process.platform === 'win32') {
     command = 'powershell.exe';
-    args = ['-NoProfile', '-STA', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $picker = New-Object System.Windows.Forms.FolderBrowserDialog; $picker.Description = "选择 tcode 项目目录"; if ($picker.ShowDialog() -eq "OK") { [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); [Console]::WriteLine($picker.SelectedPath) }; $picker.Dispose()'];
+    args = ['-NoProfile', '-STA', '-Command', '$ErrorActionPreference = "Stop"; Add-Type -AssemblyName System.Windows.Forms; $picker = New-Object System.Windows.Forms.FolderBrowserDialog; $picker.Description = "选择 tcode 项目目录"; if ($picker.ShowDialog() -eq "OK") { [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); [Console]::WriteLine($picker.SelectedPath) }; $picker.Dispose()'];
   } else {
     command = 'zenity'; args = ['--file-selection', '--directory', '--title=选择 tcode 项目目录'];
   }

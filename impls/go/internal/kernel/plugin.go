@@ -26,6 +26,7 @@ type ToolDef struct {
 	Parameters  map[string]any // JSON Schema，直传 function calling
 	// NeedsPermission 写类需要逐次确认，读类免确认
 	NeedsPermission bool
+	GrantKey        func(map[string]any) string
 	// Preview 权限确认时展示给用户看的内容
 	Preview func(args map[string]any) string
 	// SkipPermission 白名单免确认（R4，可选字段——Go 无可选方法，用可 nil 的函数字段表达）：

@@ -1,0 +1,63 @@
+import { open, test, expect } from "nsh/test";
+import { conversation } from "./contract";
+
+const openFake = () => open("./Fake.tsx",{clock:{},width:1100,height:780});
+test("切换时隔离同项目同会话 ID 的草稿，忙时禁止切换并可返回任务",async()=>{
+  const app=await openFake();
+  await app.waitFor("id:backend-TypeScript");
+  await app.type("id:draft","保留 TS");
+  await app.press("id:engine");
+  await app.press("id:choose-Go");
+  await app.waitFor("id:backend-Go");
+  expect(app.storage().backend).toBe("Go");
+  expect(app.value("id:draft")).toBe("");
+  await app.type("id:draft","Go 请求");
+  await app.submit("id:draft");
+  await app.waitFor("id:stop");
+  await app.press("id:engine");
+  expect(app.enabled("id:choose-TypeScript")).toBe(false);
+  await app.press("text:返回任务");
+  expect(app.shows("id:backend-Go")).toBe(true);
+  await app.waitFor("id:send");
+  await app.type("id:draft","保留 Go");
+  await app.press("id:engine");
+  await app.press("id:choose-TypeScript");
+  await app.waitFor("id:backend-TypeScript");
+  expect(app.value("id:draft")).toBe("保留 TS");
+  await app.press("id:engine");
+  await app.press("id:choose-Go");
+  await app.waitFor("id:backend-Go");
+  expect(app.value("id:draft")).toBe("保留 Go");
+});
+test("替身复用真实客户端交互契约", async()=>{ await conversation(await openFake()); });
+test("千条历史上翻后继续输入，流结束不抢滚动",async()=>{
+  const app = await openFake();
+  await app.waitFor("text:历史 999");
+  await app.type("id:draft","发起请求");
+  await app.submit("id:draft");
+  await app.waitFor("id:stop");
+  await app.scroll("id:history",-2400);
+  await app.waitFor("text:回到底部");
+  await app.type("id:draft","下一条草稿");
+  await app.waitFor("id:send");
+  expect(app.value("id:draft")).toBe("下一条草稿");
+  await app.press("text:回到底部");
+  await app.waitFor("text:首段😀完成");
+});
+
+test("输入法组合中不发送，Shift+Enter 换行",async()=>{
+  const app = await openFake();
+  await app.type("id:draft","草稿");
+  await app.compose("id:draft","拼");
+  await app.keyboard.press("Enter");
+  expect(app.value("id:draft")).toBe("草稿拼");
+  expect(app.shows("id:send")).toBe(true);
+  await app.compose("id:draft","");
+  await app.keyboard.press("Shift+Enter");
+  await app.type("id:draft","第二行");
+  expect(app.value("id:draft")).toBe("草稿拼\n第二行");
+  await app.clock!.runFor(100);
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:stop");
+  expect(app.value("id:draft")).toBe("");
+});

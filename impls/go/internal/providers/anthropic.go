@@ -131,6 +131,7 @@ type anthroEvent struct {
 	Delta struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
+		StopReason  string `json:"stop_reason"`
 		PartialJSON string `json:"partial_json"`
 	} `json:"delta"`
 	Error *struct {
@@ -148,6 +149,7 @@ type anthroSlot struct {
 type AnthropicProvider struct {
 	baseURL string
 	apiKey  string
+	config  *kernel.Config
 	model   string
 	client  *http.Client
 }
@@ -158,7 +160,7 @@ func NewAnthropic(baseURL, apiKey, model string) *AnthropicProvider {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		model:   model,
-		client:  &http.Client{},
+		client:  modelHTTPClient(),
 	}
 }
 
@@ -192,13 +194,16 @@ func (p *AnthropicProvider) attempt(ctx context.Context, messages []kernel.ChatM
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return kernel.CompletionResult{}, httpStatusError(resp, true, 500) // 529 也 >=500，一并可重试
+		return kernel.CompletionResult{}, httpStatusError(resp, errorKeys(p.apiKey, p.config)) // 529 也 >=500，一并可重试
 	}
 
 	// 事件装配：text_delta 累加正文；tool_use 块按 index 收 input_json_delta 碎片
 	var text strings.Builder
 
 	toolBlocks := map[int]*anthroSlot{}
+	var usage kernel.Usage
+	done := false
+	finish := ""
 
 	for data := range SSEData(ctx, resp.Body) {
 		if err := ctx.Err(); err != nil {
@@ -210,8 +215,24 @@ func (p *AnthropicProvider) attempt(ctx context.Context, messages []kernel.ChatM
 			continue
 		}
 
+		if ev.Type == "message_stop" {
+			done = true
+			break
+		}
+		if ev.Type == "message_delta" {
+			switch ev.Delta.StopReason {
+			case "refusal":
+				finish = "content_filter"
+			case "max_tokens":
+				finish = "length"
+			case "end_turn", "stop_sequence":
+				finish = "stop"
+			case "tool_use":
+				finish = "tool_calls"
+			}
+		}
 		if ev.Type == "error" {
-			return kernel.CompletionResult{}, errors.New("流内错误：" + orDefault(ev.Error, data))
+			return kernel.CompletionResult{}, errors.New("流内错误：" + redact(orDefault(ev.Error, data), errorKeys(p.apiKey, p.config)))
 		}
 
 		if ev.Type == "content_block_start" && ev.ContentBlock.Type == "tool_use" {
@@ -242,13 +263,25 @@ func (p *AnthropicProvider) attempt(ctx context.Context, messages []kernel.ChatM
 				u = &ev.Message.Usage
 			}
 
-			if u != nil && opts.OnUsage != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
-				opts.OnUsage(kernel.Usage{PromptTokens: u.InputTokens, CompletionTokens: u.OutputTokens})
+			if u != nil {
+				if u.InputTokens > 0 {
+					usage.PromptTokens = u.InputTokens
+				}
+				if u.OutputTokens > 0 {
+					usage.CompletionTokens = u.OutputTokens
+				}
 			}
 		}
-		// message_stop / ping：块拼完即返回，无需特殊处理
 	}
-
+	if err := ctx.Err(); err != nil {
+		return kernel.CompletionResult{}, err
+	}
+	if !done && finish == "" {
+		return kernel.CompletionResult{}, errors.New("模型流意外中断，未收到结束标记")
+	}
+	if opts.OnUsage != nil && usage != (kernel.Usage{}) {
+		opts.OnUsage(usage)
+	}
 	indexes := make([]int, 0, len(toolBlocks))
 	for i := range toolBlocks {
 		indexes = append(indexes, i)
@@ -282,7 +315,10 @@ func (p *AnthropicProvider) attempt(ctx context.Context, messages []kernel.ChatM
 
 	msg := kernel.ChatMessage{Role: "assistant", Content: nilOrText(text.String()), ToolCalls: toolCalls}
 
-	return kernel.CompletionResult{Message: msg}, nil
+	if finish == "" {
+		finish = "unknown"
+	}
+	return kernel.CompletionResult{Message: msg, FinishReason: finish}, nil
 }
 
 func orDefault(e *struct {
@@ -301,6 +337,8 @@ var AnthropicPlugin = &kernel.ProviderDef{
 	Name:    "anthropic",
 	Matches: func(baseUrl string) bool { return strings.Contains(baseUrl, "/anthropic") },
 	Create: func(config *kernel.Config) kernel.ChatClient {
-		return NewAnthropic(config.BaseURL, config.APIKey, config.Model)
+		client := NewAnthropic(config.BaseURL, config.APIKey, config.Model)
+		client.config = config
+		return client
 	},
 }

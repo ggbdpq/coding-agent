@@ -14,6 +14,10 @@ import (
 
 // TurnHooks 壳侧回调。
 type TurnHooks struct {
+	Ask        func(context.Context, PermissionRequest) PermissionDecision
+	ExtraTools []*kernel.ToolDef
+	Middleware []Middleware
+	EmitChild  func(kernel.AgentEvent)
 	// Check 权限闸门（needsPermission 的工具会被询问）；nil 视为全部放行
 	Check func(toolName, preview string) bool
 	// Emit 规范事件出口：壳渲染（REPL 直写）、审计与测试断言都消费它
@@ -29,99 +33,62 @@ func RunUserTurn(ctx context.Context, app *kernel.App, line string, hooks TurnHo
 		}
 	}
 
-	// 轮前上下文治理（双档）：估算超预算 80% 先试摘要压缩（保留任务目标与最近原文），
-	// 压不动（失败/中止）再退裁剪（丢最旧工具输出兜底）
-	if EstimateTokens(app.Messages) > int(float64(app.Config.ContextLimit)*0.8) {
-		if saved, err := CompactContext(app, CompactOpts{Ctx: ctx}); err == nil {
-			emit(kernel.AgentEvent{Type: kernel.EvCompact, SavedTokens: saved})
-		} else if cut := TrimContext(app.Messages, app.Config.ContextLimit); cut > 0 {
-			emit(kernel.AgentEvent{Type: kernel.EvTrimmed, Count: cut})
-		}
-	}
-
+	budget := 2
+	err := govern(ctx, app, &budget, "turn_start", emit)
 	emit(kernel.AgentEvent{Type: kernel.EvTurnStart, ID: newEventID()})
-	emit(kernel.AgentEvent{Type: kernel.EvUser, Text: line})
-
-	app.Messages = append(app.Messages, kernel.ChatMessage{Role: "user", Content: kernel.StrPtr(line)})
-	mark := len(app.Messages) - 1
-	appendSince := func() {
-		for _, m := range app.Messages[mark:] {
-			app.Store.Append(m)
-		}
+	if err == nil {
+		err = ctx.Err()
 	}
-
-	err := RunTurn(ctx, &app.Messages, TurnDeps{
-		Provider: app.Provider,
-		Tools:    app.Registry.Tools(),
-		App:      app,
-		Check:    hooks.Check,
-		OnText: func(delta string) {
-			emit(kernel.AgentEvent{Type: kernel.EvTextDelta, Delta: delta})
-		},
-		OnUsage: func(u kernel.Usage) {
-			emit(kernel.AgentEvent{Type: kernel.EvUsage, PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens})
-		},
-		OnToolCall: func(callID, name string, args map[string]any) {
-			emit(kernel.AgentEvent{Type: kernel.EvToolCall, CallID: callID, Name: name, Args: args})
-		},
-		OnToolResult: func(callID, name, result string, ms int64) {
-			emit(kernel.AgentEvent{
-				Type: kernel.EvToolResult, CallID: callID, Name: name,
-				Summary: firstLine(result), Ms: int(ms),
-			})
-		},
-	})
+	if err == nil {
+		user := kernel.ChatMessage{Role: "user", Content: kernel.StrPtr(line)}
+		app.Messages = append(app.Messages, user)
+		app.Store.Append(user)
+		emit(kernel.AgentEvent{Type: kernel.EvUser, Text: line})
+		err = RunTurn(ctx, &app.Messages, TurnDeps{
+			Provider: app.Provider, Tools: append(app.Registry.Tools(), hooks.ExtraTools...), App: app,
+			Check: hooks.Check, Ask: hooks.Ask, OnEvent: emit, OnChild: hooks.EmitChild,
+			OnMessage: app.Store.Append, Middleware: hooks.Middleware, MaxRounds: app.Config.MaxToolRounds,
+			compactBudget: &budget,
+		})
+	}
+	end := kernel.AgentEvent{Type: kernel.EvTurnEnd, Reason: kernel.TurnCompleted}
 	if err != nil {
-		// 中止与错误的区分：ctx 已取消 = 用户中止，其余按异常处理
-		reason, errMsg := kernel.TurnAborted, ""
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			reason, errMsg = kernel.TurnError, err.Error()
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			end.Reason = kernel.TurnAborted
+		} else {
+			end.Reason = kernel.TurnError
+			end.Error = err.Error()
 		}
-		// 中断可能留下"有工具调用、无回应"的断尾，补占位保证消息序列对 API 合法
-		app.Messages = fixDanglingToolCalls(app.Messages)
-
-		appendSince()
-		emit(kernel.AgentEvent{Type: kernel.EvTurnEnd, Reason: reason, Error: errMsg})
-
-		return err
 	}
-
-	appendSince()
-	emit(kernel.AgentEvent{Type: kernel.EvTurnEnd, Reason: kernel.TurnCompleted})
-
-	return nil
+	emit(end)
+	return err
 }
 
-// fixDanglingToolCalls 补齐"assistant 要了工具但没有回应"的断尾。
-func fixDanglingToolCalls(messages []kernel.ChatMessage) []kernel.ChatMessage {
-	if len(messages) == 0 {
+// FixDanglingToolCalls 只按相邻的一组调用配对，历史重复 id 不构成结果。
+func FixDanglingToolCalls(messages []kernel.ChatMessage) []kernel.ChatMessage {
+	n := len(messages)
+	for n > 0 && messages[n-1].Role == "tool" {
+		n--
+	}
+	if n == 0 || messages[n-1].Role != "assistant" {
 		return messages
 	}
-
-	last := messages[len(messages)-1]
-	if last.Role != "assistant" || len(last.ToolCalls) == 0 {
-		return messages
-	}
-
-	answered := map[string]bool{}
-
-	for _, m := range messages {
-		if m.Role == "tool" {
-			answered[m.ToolCallID] = true
+	for _, call := range messages[n-1].ToolCalls {
+		answered := false
+		for _, m := range messages[n:] {
+			if m.ToolCallID == call.ID {
+				answered = true
+				break
+			}
+		}
+		if !answered {
+			messages = append(messages, kernel.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: kernel.StrPtr("（用户中止，未执行）")})
 		}
 	}
-
-	for _, tc := range last.ToolCalls {
-		if !answered[tc.ID] {
-			messages = append(messages, kernel.ChatMessage{
-				Role:       "tool",
-				ToolCallID: tc.ID,
-				Content:    kernel.StrPtr("（用户中止，未执行）"),
-			})
-		}
-	}
-
 	return messages
+}
+func fixDanglingToolCalls(messages []kernel.ChatMessage) []kernel.ChatMessage {
+	return FixDanglingToolCalls(messages)
 }
 
 // firstLine 取文本首行（tool_result 摘要）。

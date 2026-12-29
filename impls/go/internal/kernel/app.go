@@ -5,6 +5,7 @@ package kernel
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -21,7 +22,18 @@ type AppOptions struct {
 }
 
 // App 插件的运行环境。
+type Change struct {
+	Path          string
+	Before, After []byte
+	Existed       bool
+	Mode          os.FileMode
+	Batch         string
+}
+
 type App struct {
+	Output   io.Writer
+	Grants   map[string]bool
+	Journal  []Change
 	Config   *Config
 	Registry *Registry
 	Provider ChatClient
@@ -35,9 +47,19 @@ type App struct {
 	freshMessages func() []ChatMessage
 }
 
+// 命令在终端直接输出，在桌面将结果写回当前请求。
+func (a *App) Printf(format string, args ...any) {
+	if a.Output == nil {
+		fmt.Printf(format, args...)
+		return
+	}
+	fmt.Fprintf(a.Output, format, args...)
+}
+func (a *App) Println(args ...any) { a.Printf("%s", fmt.Sprintln(args...)) }
+
 // CreateApp 装配 App：选 provider → 初始化消息 → 开会话文件。
 func CreateApp(config *Config, registry *Registry, opts AppOptions) (*App, error) {
-	provider, err := selectProvider(config, registry)
+	provider, err := SelectProvider(config, registry)
 	if err != nil {
 		return nil, err
 	}
@@ -75,14 +97,16 @@ func (a *App) StartSession(extra map[string]any) {
 		meta[k] = v
 	}
 
+	a.Grants = nil
+	a.Journal = nil
 	a.Store.Start(meta)
 }
 
 // ResetMessages messages 换成全新 system 数组。
 func (a *App) ResetMessages() { a.Messages = a.freshMessages() }
 
-// selectProvider 显式配置的 protocol 按名选；否则按注册顺序取首个 Matches 命中的 provider。
-func selectProvider(config *Config, registry *Registry) (ChatClient, error) {
+// SelectProvider 显式配置的 protocol 按名选；否则按注册顺序取首个 Matches 命中的 provider。
+func SelectProvider(config *Config, registry *Registry) (ChatClient, error) {
 	providers := registry.Providers()
 	if config.Protocol != "" {
 		for _, p := range providers {

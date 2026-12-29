@@ -6,9 +6,11 @@ package tools
 import (
 	"context"
 	"fmt"
+	"gcode/internal/core"
 	"gcode/internal/kernel"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // EditResult ApplyEdit 的判定结果：OK=false 时 Message 为错误信息。
@@ -73,12 +75,12 @@ func NewEdit() *kernel.ToolDef {
 				argString(args, "file_path"), flag,
 				kernel.PreviewDiff(argString(args, "old_string"), argString(args, "new_string"), 40))
 		},
-		Run: func(_ context.Context, args map[string]any) string { return runEdit(args) },
+		Run: runEdit,
 	}
 }
 
 // runEdit 工具壳：读文件 → ApplyEdit 判定 → 替换 → 写回。
-func runEdit(args map[string]any) string {
+func runEdit(ctx context.Context, args map[string]any) string {
 	file := argString(args, "file_path")
 	oldString := argString(args, "old_string")
 	newString := argString(args, "new_string")
@@ -88,10 +90,16 @@ func runEdit(args map[string]any) string {
 		return "错误：缺少 file_path"
 	}
 
-	abs := ResolvePath(file).Abs
+	if _, ok := args["new_string"].(string); !ok {
+		return "错误：new_string 必须是字符串"
+	}
+	abs, ok := toolPath(ctx, file, false)
+	if !ok {
+		return "错误：文件路径超出工作区"
+	}
 
 	content, err := os.ReadFile(abs)
-	if err != nil {
+	if err != nil || !utf8.Valid(content) {
 		return fmt.Sprintf("错误：无法读取 %s（不存在或不可读）", file)
 	}
 
@@ -109,7 +117,7 @@ func runEdit(args map[string]any) string {
 		next = strings.Replace(text, oldString, newString, 1)
 	}
 
-	if err := os.WriteFile(abs, []byte(next), 0o644); err != nil {
+	if err := core.ApplyChanges(ctx, []kernel.Change{{Path: abs, Before: content, After: []byte(next), Existed: true}}); err != nil {
 		return fmt.Sprintf("错误：写入失败：%s", err)
 	}
 

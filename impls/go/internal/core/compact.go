@@ -42,7 +42,9 @@ func pickTailStart(messages []kernel.ChatMessage, idealStart int) int {
 
 // CompactOpts 压缩的可选项：Ctx 取消贯穿摘要请求（HTTP 断连即中止）。
 type CompactOpts struct {
-	Ctx context.Context
+	Ctx         context.Context
+	ProtectUser bool
+	OnUsage     func(kernel.Usage)
 }
 
 // CompactContext 调当前模型把旧对话压成摘要并替换历史，返回压缩前后估算 token 之差。
@@ -61,19 +63,47 @@ func CompactContext(app *kernel.App, opts CompactOpts) (savedTokens int, err err
 
 	var sb strings.Builder
 
-	for _, m := range app.Messages[1:] {
-		content := m.Text()
-		if content == "" {
-			content = fmt.Sprintf("(tool_calls: %d 个)", len(m.ToolCalls))
+	tailStart := pickTailStart(app.Messages, len(app.Messages)-TailKeep)
+	user := -1
+	if opts.ProtectUser {
+		for i := len(app.Messages) - 1; i >= 1; i-- {
+			if app.Messages[i].Role == "user" {
+				user = i
+				break
+			}
 		}
-
-		sb.WriteString(m.Role + ": " + content + "\n")
+		if user >= 1 {
+			tailStart = max(user+1, len(app.Messages)-TailKeep)
+			for tailStart < len(app.Messages) && app.Messages[tailStart].Role == "tool" {
+				tailStart++
+			}
+		}
 	}
-
+	toolNames := map[string]string{}
+	for i := 1; i < tailStart; i++ {
+		if i == user {
+			continue
+		}
+		m := app.Messages[i]
+		if m.Role == "tool" {
+			fmt.Fprintf(&sb, "[tool 结果 %s] %.300s（共 %d 字符）\n", toolNames[m.ToolCallID], m.Text(), contentLen(m.Content))
+			continue
+		}
+		if m.Text() != "" {
+			fmt.Fprintf(&sb, "%s: %s\n", m.Role, m.Text())
+		}
+		for _, c := range m.ToolCalls {
+			toolNames[c.ID] = c.Function.Name
+			fmt.Fprintf(&sb, "[assistant 调用] %s %.200s\n", c.Function.Name, c.Function.Arguments)
+		}
+	}
+	if sb.Len() == 0 {
+		return 0, errors.New("无可压缩的对话")
+	}
 	res, err := app.Provider.Chat(ctx, []kernel.ChatMessage{
 		{Role: "system", Content: kernel.StrPtr("你是会话摘要器：只输出摘要正文，用简体中文，尽量精炼。")},
 		{Role: "user", Content: kernel.StrPtr(summaryPrompt + "\n\n--- 对话历史 ---\n" + sb.String())},
-	}, kernel.ChatOptions{})
+	}, kernel.ChatOptions{OnUsage: opts.OnUsage})
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, fmt.Errorf("已中止（用户取消）：%w", ctx.Err())
@@ -83,19 +113,27 @@ func CompactContext(app *kernel.App, opts CompactOpts) (savedTokens int, err err
 	}
 
 	summary := res.Message.Text()
-	if summary == "" {
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if strings.TrimSpace(summary) == "" {
 		return 0, errors.New("模型返回了空摘要")
 	}
 
 	// 成功才动历史：system + 摘要 + 最近 TailKeep 条原文（切片点配对安全）
-	tailStart := pickTailStart(app.Messages, len(app.Messages)-TailKeep)
+
 	next := make([]kernel.ChatMessage, 0, 2+len(app.Messages)-tailStart)
 	next = append(next, app.Messages[0], kernel.ChatMessage{
 		Role:    "user",
 		Content: kernel.StrPtr("[此前对话的摘要——当前任务以此为背景继续]\n" + summary + "\n[摘要结束]"),
 	})
+	if user >= 1 {
+		next = append(next, app.Messages[user])
+	}
 	next = append(next, app.Messages[tailStart:]...)
-	app.Messages = next
+	if err := replaceHistory(app, next); err != nil {
+		return 0, err
+	}
 
 	saved := before - EstimateTokens(app.Messages)
 	if saved < 0 {

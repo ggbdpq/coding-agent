@@ -1,0 +1,61 @@
+import { open, expect, test } from "nsh/test";
+import { conversation } from "./contract";
+
+test("同一窗口切换三轮，双端独立配置、审批、排队、停止和历史", async()=>{
+  const app = await open("./Dev.tsx",{network:"live",width:1100,height:780});
+  async function choose(backend:string) {
+    await app.waitUntil(()=>app.enabled("id:engine"));
+    await app.press("id:engine");
+    await app.waitUntil(()=>app.enabled("id:choose-"+backend));
+    await app.press("id:choose-"+backend);
+    await app.waitFor("id:backend-"+backend,{timeout:18000});
+    await app.waitUntil(()=>app.storage().backend===backend);
+  }
+  await app.waitFor("id:backend-TypeScript",{timeout:18000});
+  for(const backend of ["TypeScript","Go"]){
+    if(backend==="Go") await choose(backend);
+    expect(app.texts()).toContain("今天想写点什么？");
+    expect(app.value("id:draft")).toBe("");
+    await app.press("text:设置");
+    await app.press("text:模型设置");
+    await app.type("id:endpoint","ENDPOINT");
+    await app.type("id:model","offline");
+    await app.type("id:key",backend==="Go"?"GO_KEY":"TEST_KEY");
+    await app.press("text:保存配置");
+    await app.waitFor("text:已连接");
+    await conversation(app);
+    for(const [text,choice,done] of [["写入","仅允许一次","写入完成"],["拒写","拒绝","拒绝完成"]]){
+      await app.type("id:draft",text);
+      await app.press("id:send");
+      await app.waitFor("text:"+choice);
+      await app.waitUntil(()=>app.enabled("text:"+choice));
+      await app.press("text:"+choice);
+      await app.waitFor("text:"+done);
+      await app.waitFor("id:send");
+    }
+    await app.type("id:draft","等待停止");
+    await app.press("id:send");
+    await app.waitFor("id:stop");
+    await app.waitUntil(()=>app.value("id:draft")==="");
+    await app.type("id:draft","不能自动发送");
+    await app.waitUntil(()=>app.enabled("id:send"));
+    await app.press("id:send");
+    await app.waitFor("text:取消排队");
+    const other=backend==="Go"?"TypeScript":"Go";
+    await app.press("id:engine");
+    expect(app.enabled("id:choose-"+other)).toBe(false);
+    await app.waitFor("text:返回任务");
+    expect(app.shows("id:backend-"+backend)).toBe(true);
+    await app.press("text:返回任务");
+    await app.press("id:stop");
+    await app.waitFor("id:send");
+    expect(app.count("text:取消排队")).toBe(0);
+    await app.type("id:draft",backend+" 草稿");
+  }
+  for(const name of ["TypeScript","Go","TypeScript","Go","TypeScript"]){
+    await choose(name);
+    expect(app.value("id:draft")).toBe(name+" 草稿");
+    await app.waitFor("text:等待停止");
+    expect(app.count("text:仅允许一次")).toBe(0);
+  }
+},150000);

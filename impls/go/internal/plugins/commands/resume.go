@@ -53,6 +53,9 @@ func ResumeCmd() *kernel.CommandDef {
 			app.ResetMessages()
 			app.Messages = append(app.Messages, filtered...)
 			app.StartSession(map[string]any{"resumedFrom": filepath.Base(picked.File)})
+			for _, m := range filtered {
+				app.Store.Append(m)
+			}
 			fmt.Println(kernel.Green(fmt.Sprintf("已恢复 %d 条消息，后续写入新会话文件。", len(filtered))))
 
 			return kernel.CommandOutcome{}

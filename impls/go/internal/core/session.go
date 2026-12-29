@@ -29,11 +29,15 @@ func NewSessionStore(dir string) (*SessionStore, error) {
 		return nil, err
 	}
 
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
 
 	return &SessionStore{root: root}, nil
+}
+
+func (s *SessionStore) CurrentID() string {
+	return strings.TrimSuffix(filepath.Base(s.filePath), ".jsonl")
 }
 
 // isInsideDir 目录边界校验：目标必须是本目录本身或本目录的直接/间接子路径。
@@ -69,27 +73,33 @@ func (s *SessionStore) Start(meta map[string]any) {
 		return
 	}
 
-	_ = os.WriteFile(file, append(data, '\n'), 0o644)
+	_ = os.WriteFile(file, append(data, '\n'), 0o600)
 }
 
 // Append 追加一条消息；落盘失败静默（记会话是锦上添花，不该打断对话）。
 func (s *SessionStore) Append(message kernel.ChatMessage) {
+	s.appendRow(map[string]any{"type": "message", "message": message})
+}
+func (s *SessionStore) Checkpoint(messages []kernel.ChatMessage) error {
+	return s.appendRow(map[string]any{"type": "context_checkpoint", "messages": messages})
+}
+func (s *SessionStore) appendRow(row map[string]any) error {
 	if s.filePath == "" {
-		return
+		return os.ErrInvalid
 	}
-
-	data, err := json.Marshal(map[string]any{"type": "message", "message": message})
+	data, err := json.Marshal(row)
 	if err != nil {
-		return
+		return err
 	}
-
-	f, err := os.OpenFile(s.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(s.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
-
-	_, _ = f.Write(append(data, '\n'))
+	_, err = f.Write(append(data, '\n'))
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // ListRecent 最近 n 个会话（排除当前文件），按修改时间倒序。
@@ -102,7 +112,7 @@ func (s *SessionStore) ListRecent(n int) []kernel.SessionSummary {
 	var files []kernel.SessionSummary
 
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+		if e.Type()&os.ModeSymlink != 0 || e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
 			continue
 		}
 
@@ -135,10 +145,13 @@ func (s *SessionStore) ListRecent(n int) []kernel.SessionSummary {
 // Load 读指定会话文件的全部消息行；越出会话目录的路径一律拒绝。
 func (s *SessionStore) Load(file string) []kernel.ChatMessage {
 	resolved, err := filepath.Abs(file)
-	if err != nil || !s.isInsideDir(resolved) {
+	if err != nil || !s.isInsideDir(resolved) || filepath.Dir(resolved) != s.root {
 		return nil
 	}
 
+	if stat, err := os.Lstat(resolved); err != nil || !stat.Mode().IsRegular() {
+		return nil
+	}
 	data, err := os.ReadFile(resolved)
 	if err != nil {
 		return nil
@@ -152,15 +165,22 @@ func (s *SessionStore) Load(file string) []kernel.ChatMessage {
 		}
 
 		var o struct {
-			Type    string             `json:"type"`
-			Message kernel.ChatMessage `json:"message"`
+			Type     string               `json:"type"`
+			Message  kernel.ChatMessage   `json:"message"`
+			Messages []kernel.ChatMessage `json:"messages"`
 		}
-		if json.Unmarshal([]byte(line), &o) == nil && o.Type == "message" && o.Message.Role != "" {
+		if json.Unmarshal([]byte(line), &o) != nil {
+			continue
+		}
+		if o.Type == "context_checkpoint" && len(o.Messages) > 0 {
+			messages = o.Messages
+		}
+		if o.Type == "message" && o.Message.Role != "" {
 			messages = append(messages, o.Message)
 		}
 	}
 
-	return messages
+	return FixDanglingToolCalls(messages)
 }
 
 // readLabel 首条用户输入，用作列表标签（前 60 字符）。

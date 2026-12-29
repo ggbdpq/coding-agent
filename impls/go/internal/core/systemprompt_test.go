@@ -6,18 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
+
 	"strings"
 	"testing"
 )
 
 func TestSkillIndexUnreadableDirWarnsAndSkips(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		// Windows 的 os.ReadDir 指向文件不报错（返回空列表），警告分支无法便携触发；
-		// 红能力在 POSIX runner 上成立，分支本身由源码 Fprintf 保证。
-		t.Skip("Windows 上 ReadDir(文件) 不返回错误，跳过本测试")
-	}
-
 	f := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
