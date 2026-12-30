@@ -43,7 +43,7 @@ type Event = {
 type Snapshot = {
   seq:number; ready:boolean; busy:boolean; currentSessionId:string; title:string; status:string;
   config:{workspace:string; model:string; baseUrl:string; contextLimit:number; protocol:string; hasApiKey:boolean};
-  projects:State["projects"]; sessions:State["sessions"]; configError?:string; storageError?:string;
+  projects:State["projects"]; sessions:State["sessions"]; configError?:string; storageError?:string; archiveError?:boolean; pinError?:boolean;
   planMode?:boolean; capabilities?:{commands?:State["commands"]; tools?:{name:string}[]};
   yolo?:boolean; modelProfiles?:State["profiles"]; activeModelProfileId?:string;
   activity:Event[]; messages:{role:string; content:string; tool_call_id?:string}[];
@@ -144,7 +144,9 @@ function snapshot(s:Snapshot): State {
     model:{endpoint:c.baseUrl, name:c.model, protocol:c.protocol, limit:c.contextLimit},
     input:s.usage.prompt_tokens, output:s.usage.completion_tokens, ...history(s),
     pending:s.pending.map(prompt), queued:s.queued, canQueue:!!(s.busy && s.queueOwner && !s.queued),
-    warning:[s.storageError && "会话未保存，请检查数据目录权限和空间",s.configError && "配置异常，请检查模型设置和项目目录"].filter(Boolean).join(" · ")
+    warning:[s.storageError && "会话未保存，请检查数据目录权限和空间",
+      s.pinError && "会话固定索引读取失败，已暂停固定与取消固定",
+      s.archiveError && "会话归档索引读取失败，已暂停归档与恢复",s.configError && "配置异常，请检查模型设置和项目目录"].filter(Boolean).join(" · ")
   };
 }
 
@@ -298,8 +300,10 @@ export function connect(root:string, publish:Publish): RuntimeClient {
       case "pick": route="workspace/pick"; break;
       case "project": route="workspace"; body={workspace:a.path}; break;
       case "new": route="session/new"; break;
-      case "rename": route="session/rename"; body={id:a.id,title:a.title}; break;
-      case "select": route="session/select"; body={id:a.id}; break;
+      case "rename": route="session/rename"; body={id:a.id,title:a.title,workspace:a.workspace}; break;
+      case "pin": route="session/pin"; body={id:a.id,workspace:a.workspace,pinned:a.pinned}; break;
+      case "archive": route="session/archive"; body={id:a.id,workspace:a.workspace,archived:a.archived}; break;
+      case "select": route="session/select"; body={id:a.id,workspace:a.workspace}; break;
       case "profile":
         if (state.busy || !state.profiles.some(p=>p.id===a.id && p.hasApiKey)) throw Error("模型不可用");
         route="model-profiles/select"; body={id:a.id}; break;

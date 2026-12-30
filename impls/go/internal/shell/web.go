@@ -39,6 +39,8 @@ type webServer struct {
 	turnID                          any
 	clients                         map[chan []byte]bool
 	history                         map[string]*webHistory
+	archivedSessions                sessionFlag
+	pinnedSessions                  sessionFlag
 	pending                         map[string]webApproval
 	owner, queued, receipt          map[string]any
 	seen                            map[string]bool
@@ -87,6 +89,12 @@ func newWebServer(ctx context.Context, app *kernel.App) *webServer {
 	s.loadSettings()
 	s.readHistories()
 	s.titles()
+
+	if app.Config.Desktop {
+		s.archivedSessions = s.readSessionFlag(archiveField)
+		s.pinnedSessions = s.readSessionFlag(pinField)
+	}
+
 	app.Store = &webStore{server: s, SessionStoreLike: app.Store}
 	if err := s.activate(s.recent(app.Config.Workspace)); err != nil {
 		s.storageError = "会话恢复失败，请检查数据目录"
@@ -173,7 +181,7 @@ func (s *webServer) route(method, path string, body map[string]any) (int, any) {
 		return s.search(path, body)
 	case "POST send", "POST queue", "POST queue/cancel", "POST permission", "POST abort":
 		return s.control(path, body)
-	case "POST config", "POST workspace", "POST projects/archive", "POST projects/remove", "POST workspace/pick", "POST session/select", "POST session/new", "POST session/rename", "POST yolo", "POST command":
+	case "POST config", "POST workspace", "POST projects/archive", "POST projects/remove", "POST workspace/pick", "POST session/select", "POST session/new", "POST session/rename", "POST session/archive", "POST session/pin", "POST yolo", "POST command":
 		if s.busy || s.automationRunning() {
 			return webError(409, "任务运行期间不能执行此操作")
 		}

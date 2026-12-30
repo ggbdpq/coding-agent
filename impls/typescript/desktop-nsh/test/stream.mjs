@@ -79,6 +79,10 @@ test("断流、序号缺口、旧连接、全局事件、审批边界和请求�
   picker="项目二";
   await client.act({kind:"pick"});
   assert.deepEqual(writes.at(-1),["workspace",{workspace:picker}]);
+  await client.act({kind:"select",id:"shared",workspace:"项目二"});
+  assert.deepEqual(writes.at(-1),["session/select",{id:"shared",workspace:"项目二"}]);
+  await client.act({kind:"select",id:"shared"});
+  assert.deepEqual(writes.at(-1),["session/select",{id:"shared"}]);
   Object.assign(snap,{planMode:true,capabilities:{commands:[{name:"plan"},{name:"undo"}],tools:[{name:"read"}]}});
   emit({type:"state",seq:++snap.seq,state:snap});
   await until(()=>current.plan===true);

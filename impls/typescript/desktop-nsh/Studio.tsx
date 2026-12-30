@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, Path2D, pixelRatio, Text, View } from "nsh";
+import { Canvas, colorScheme, Path2D, Text, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 
 export const ink="text-[#242427] dark:text-[#f3f3f4]";
@@ -15,7 +15,7 @@ export const mono="Cascadia Code, Consolas, monospace";
 export const dark=()=>colorScheme()==="dark";
 const colors={
   dim:["#66676f","#b3b4bc"], ink:["#242427","#f3f3f4"], inverse:["#ffffff","#1a1b1d"],
-  blue:["#3e69be","#8db1ff"], orange:["#c45021","#ff9d69"], green:["#197554","#73d5a7"], purple:["#8760c2","#b9a0ee"],
+  orange:["#c45021","#ff9d69"],
 };
 type Tone=keyof typeof colors;
 const color=(tone:Tone)=>colors[tone][dark()?1:0];
@@ -45,7 +45,8 @@ const paths={
   shield:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8.5 12l2.5 2.5 5-5",
   history:"M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2",
   redo:"M3 4v6h6M3 10a9 9 0 1 1 1 7",
-  copy:"M9 9h12v12H9zM15 6V3H3v12h3",
+  select:"M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M8 9h8M12 9v7m-2 0h4",
+  quote:"M5 7h6v6c0 3-2 5-5 6l-1-2c2-1 3-2 3-4H5zM15 7h6v6c0 3-2 5-5 6l-1-2c2-1 3-2 3-4h-3z",
   route:"M9 6H6a2 2 0 0 0-2 2v10a2 2 0 1 0 2-2H4m0-4h13M14 3l3 3-3 3M9 6h8m0 6 3 3-3 3m3-3h-6",
   branch:"M8 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M8 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M21 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M5.5 8v8.5M6 7c1 5 4 5 10 5",
   folder:"M3 7V5a1.5 1.5 0 0 1 1.5-1.5H10l2.5 3H20A1.5 1.5 0 0 1 21.5 8v10.5A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V7Z",
@@ -55,6 +56,10 @@ const paths={
   flask:"M9 3h6m-5 0v7l-6 9a1.5 1.5 0 0 0 1.4 2h13.2a1.5 1.5 0 0 0 1.4-2l-6-9V3M8 14h8",
   book:"M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14",
   settings:"m9.5 3 .7-1h3.6l.7 2 2.1 1.2 2.2-.4 1.9 3.1-1.4 1.8v2.6l1.4 1.8-1.9 3.1-2.2-.4-2.1 1.2-.7 2h-3.6l-.7-2-2.1-1.2-2.2.4-1.9-3.1 1.4-1.8V9.7L3.3 8l1.9-3.2 2.2.4L9.5 4zM15 11a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  more:"M6.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M13.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M20.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0",
+  pin:"m14 3 7 7-2 1-3 3v4l-1 1L5 9l1-1h4l3-3zM10 14l-7 7",
+  unpin:"M3 3l18 18M12 6l2-3 7 7-3 2M7 8H6L5 9l10 10 1-1v-2M10 14l-7 7",
+  archive:"M3 4h18v5H3zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4",
   edit:"M3 21h6L21 9l-6-6L3 15zM12 6l6 6",
   diff:"M12 3v18M3 9h6M6 6v6m9 3h6",
   send:"M12 19V5M6 11l6-6 6 6",
@@ -67,7 +72,7 @@ export function Icon(p:{name:keyof typeof paths; size?:number; tone?:Tone}) {
     cx.lineWidth=1.7;
     cx.lineCap=cx.lineJoin="round";
     const path=new Path2D(paths[p.name]);
-    if (p.name==="stop") cx.fill(path);
+    if (p.name==="stop" || p.name==="more") cx.fill(path);
     else cx.stroke(path);
   }}/>;
 }
@@ -87,50 +92,15 @@ export function Brand(p:{small?:boolean}) {
   </View>;
 }
 
-// 只用绝对坐标，缩放时按物理像素取整，保留原型的 crispEdges 效果。
-const mascot=[
-  ["#82726121","M14 77H111V80H103V83H22V80H14z"],
-  ["#363745","M57 9H61V20H57z"],
-  ["#F46C36","M54 3H64V12H54z"],
-  ["#FFB482","M55 4H59V7H55z"],
-  ["#D65529","M30 26H35V47H30zM83 26H88V47H83zM36 52H82V64H85V74H76V79H67V67H49V79H38V74H31V62H36z"],
-  ["#D65529","M24 29H30V43H24zM88 29H94V43H88z"],
-  ["#FF8850","M33 20H38V16H80V20H85V51H80V55H38V51H33z"],
-  ["#FFAC6D","M38 16H80V20H38zM33 20H38V29H33zM24 29H30V33H24zM88 29H94V33H88z"],
-  ["#F56A32","M80 20H85V51H80V55H38V51H80z"],
-  ["#292D3B","M41 25H77V28H80V44H77V47H41V44H38V28H41z"],
-  ["#44495B","M41 25H77V28H41zM38 28H41V34H38z"],
-  ["#FFF6E4","M47 31H52V40H47zM66 31H71V40H66z"],
-  ["#F67548","M43 41H50V43H43zM68 41H75V43H68z"],
-  ["#FF8B51","M37 58H78V69H37zM26 57H34V69H26zM26 63H40V70H26zM38 71H47V79H38z"],
-  ["#FFB782","M26 58H30V64H26zM38 71H46V74H38z"],
-  ["#3D4352","M52 56H101V76H98V79H36V75H52z"],
-  ["#656B7E","M55 52H102V74H99V76H55z"],
-  ["#929AAD","M55 52H102V55H55zM99 55H102V72H99zM37 74H55V76H37z"],
-  ["#FFF","M71 60H74V62H76V64H78V66H76V68H74V70H71V67H73V65H74V64H73V62H71zM79 68H86V70H79z"],
-  ["#FF9459","M12 16H15V20H19V23H15V27H12V23H8V20H12zM103 31H106V35H110V38H106V42H103V38H99V35H103z"],
-  ["#A89CDF","M99 14H103V18H99zM10 52H14V56H10z"],
-];
-export function Mascot(p:{small:boolean}) {
-  return <Canvas testID="mascot" style={{width:p.small?80:112,height:p.small?57:79.5}} draw={cx=>{
-    const ratio=pixelRatio();
-    const scale=(p.small?80:112)*ratio/124;
-    for (const [fill,d] of mascot) {
-      cx.fillStyle=fill;
-      cx.fill(new Path2D(d.replace(/\d+/g,n=>String(Math.round(Number(n)*scale)/ratio))));
-    }
-  }}/>;
-}
-
 type Props={
-  id?:string; label:string; run:()=>void; disabled?:boolean; primary?:boolean; active?:boolean;
+  id?:string; label:string; run:()=>void; disabled?:boolean; primary?:boolean; active?:boolean; expanded?:boolean;
   icon?:keyof typeof paths; tone?:Tone; size?:number; compact?:boolean; left?:boolean;
   hint?:string; tip?:string; arrow?:boolean; endIcon?:keyof typeof paths; extra?:string; text?:string;
 };
 export function Btn(p:Props) {
   return <Button testID={p.id} accessibilityLabel={p.label}
     tooltip={p.compact||p.tip?<Tooltip class="bg-zinc-800 rounded-lg px-3 py-1 max-w-96"><Text class="text-xs text-white">{p.tip||p.label}</Text></Tooltip>:undefined}
-    accessibilityState={{selected:p.active}} disabled={p.disabled} onPress={()=>p.run()}
+    accessibilityState={{selected:p.active,expanded:p.expanded}} disabled={p.disabled} onPress={()=>p.run()}
     class={"flex-row gap-[7px] items-center rounded-lg disabled:opacity-50 focus-visible:ring-2 "+
       (p.left?"justify-start ":"justify-center ")+(p.compact?"w-8 ":"px-2 max-w-full ")+
       (p.primary?"bg-[#242427] dark:bg-[#f3f3f4] hover:opacity-80":p.active?selected:hover)+
@@ -138,6 +108,7 @@ export function Btn(p:Props) {
     {p.icon && <Icon name={p.icon} size={p.size} tone={p.primary?"inverse":p.tone}/>}
     {!p.compact && <Text style={{numberOfLines:1,fontFamily:font}} class={"shrink "+
       (p.text||"text-[13px] "+(p.primary?"text-white dark:text-[#1a1b1d] font-semibold":p.active?ink:muted))}>{p.label}</Text>}
+    {p.expanded!=null && <Icon name={p.expanded?"down":"next"} size={13}/>}
     {p.arrow && <Icon name="down" size={13}/>}
     {p.endIcon && <Icon name={p.endIcon} size={p.size}/>}
     {p.hint && <Text class={"ml-auto text-[11px] "+hint}>{p.hint}</Text>}

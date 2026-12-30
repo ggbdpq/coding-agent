@@ -261,10 +261,47 @@ export async function startWeb(app: App): Promise<void> {
     app.messages[0] = { role: 'system', content: buildSystemPrompt(app.config.workspace ?? process.cwd(), undefined, app.config.tcodeDir) + plan + mcp.promptSection(app.config.mcpServers ?? []) };
   }
 
+  // 两个索引独立落盘，归档只隐藏固定会话，不抹掉固定状态。
+  const desktop = process.argv.includes('--desktop');
+  type SessionFlag = 'archived' | 'pinned';
+  const flagFile = (field: SessionFlag) => nodePath.join(app.config.tcodeDir, 'sessions', field + '.json');
+  function readFlags(field: SessionFlag): Record<string, boolean> | undefined {
+    if (!desktop) return {};
+    try {
+      const data = JSON.parse(readFileSync(flagFile(field), 'utf8'));
+      if (!data || Array.isArray(data) || typeof data !== 'object' || Object.values(data).some(v => typeof v !== 'boolean')) return;
+      return data;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    }
+  }
+  const flags = { archived: readFlags('archived'), pinned: readFlags('pinned') };
+  function sessionFlags(cwd: string, id: string) {
+    const key = cwd + '\0' + id;
+    return { ...(flags.archived?.[key] && { archived: true }), ...(flags.pinned?.[key] && { pinned: true }) };
+  }
+  function setSessionFlag(cwd: string, id: string, field: SessionFlag, value: unknown) {
+    if (typeof value !== 'boolean') throw new ConfigInputError('会话标记须为布尔值');
+    if (!flags[field]) throw new Error('会话标记索引不可用');
+    const key = cwd + '\0' + id;
+    const next = { ...flags[field] };
+    if (value) next[key] = true;
+    else delete next[key];
+    const file = flagFile(field);
+    const temporary = file + '.' + randomBytes(8).toString('hex') + '.tmp';
+    writeFileSync(temporary, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+    try { renameSync(temporary, file); }
+    catch (error) { unlinkSync(temporary); throw error; }
+    flags[field] = next;
+  }
+  function recentSession(cwd: string) {
+    return store.listWorkspace(cwd).find(s => s.id !== store.currentId && s.label && !flags.archived?.[cwd + '\0' + s.id]);
+  }
+
   if (app.messages.length > 1) replaceActivity(fromMessages(app.messages));
   else {
     const cwd = app.config.workspace ?? process.cwd();
-    const recent = cwd && store.listWorkspace(cwd).find((session) => session.id !== store.currentId && session.label);
+    const recent = cwd && recentSession(cwd);
     if (recent) activate(recent.id);
   }
 
@@ -273,13 +310,16 @@ export async function startWeb(app: App): Promise<void> {
     const cwd = workspace ?? process.cwd();
     const sessions = cwd ? store.listWorkspace(cwd)
       .filter((session) => session.label || session.id === store.currentId)
-      .map(({ file: _file, ...session }) => session) : [];
+      .map(({ file: _file, ...session }) => ({ ...session, ...sessionFlags(cwd, session.id) })) : [];
+    const archived = new Set((app.config.archivedProjects ?? []).filter((directory) => directory !== cwd));
     const projectList = [...new Set([...(app.config.projects ?? []), ...(app.config.archivedProjects ?? []), ...(cwd ? [cwd] : [])])].map((directory) => {
       let available = false; try { available = statSync(directory).isDirectory(); } catch {}
-      return { path: directory, name: nodePath.basename(directory) || directory, available,
-        sessionCount: store.listWorkspace(directory).filter((session) => session.label).length };
+      const threads = store.listWorkspace(directory).filter((session) => session.label);
+      // 非活动项目只传导航摘要；当前会话仍由顶层 sessions 提供。
+      const preview = desktop && directory !== cwd && available && !archived.has(directory);
+      return { path: directory, name: nodePath.basename(directory) || directory, available, sessionCount: threads.length,
+        ...(preview ? { sessions: threads.map(({ id, title, mtime }) => ({ id, title, mtime, ...sessionFlags(directory, id) })) } : {}) };
     });
-    const archived = new Set((app.config.archivedProjects ?? []).filter((directory) => directory !== cwd));
     return { ready: !!(apiKey && baseUrl && model && cwd && !configError), projects: projectList.filter((project) => !archived.has(project.path)),
       archivedProjects: projectList.filter((project) => archived.has(project.path)),
       version: VERSION, dataDir: app.config.tcodeDir,
@@ -295,7 +335,8 @@ export async function startWeb(app: App): Promise<void> {
       config: { baseUrl, model, protocol: protocol ?? 'auto', contextLimit, workspace: cwd, hasApiKey: !!apiKey,
         approval: app.config.approval ?? 'normal', allowWriteDirs: app.config.allowWriteDirs ?? [],
         beforeTurn: app.config.beforeTurn ?? '', afterTurn: app.config.afterTurn ?? '' },
-      configError, storageError, currentSessionId: store.currentId, title: sessions.find((session) => session.id === store.currentId)?.title ?? '新会话', sessions,
+      configError, storageError, ...(!flags.archived && { archiveError: true }), ...(!flags.pinned && { pinError: true }),
+      currentSessionId: store.currentId, title: sessions.find((session) => session.id === store.currentId)?.title ?? '新会话', sessions,
       messages: app.messages.filter((message) => message.role !== 'system'), activity, status, busy,
       queued, queueOwner: busy && !abort?.signal.aborted ? queueOwner : null,
       yolo: app.yolo.value, planMode: app.planMode.value, pending: [...permissions.values()], usage, turnId, seq,
@@ -309,7 +350,7 @@ export async function startWeb(app: App): Promise<void> {
     Object.assign(app.config, next);
     if (changed) {
       resetModes(); app.resetMessages(); app.startSession(); replaceActivity([]);
-      const recent = store.listWorkspace(process.cwd()).find((session) => session.id !== store.currentId && session.label);
+      const recent = recentSession(process.cwd());
       if (recent) activate(recent.id);
     }
   }
@@ -901,7 +942,8 @@ export async function startWeb(app: App): Promise<void> {
     }
     if (req.method === 'POST' && path.startsWith('/session/')) {
       if (busy) { json(res, 409, { error: '任务运行期间不能切换或修改会话' }); return; }
-      if (!snapshot().ready) { json(res, 409, { error: '请先配置模型与项目' }); return; }
+      const state = snapshot();
+      if (!state.ready) { json(res, 409, { error: '请先配置模型与项目' }); return; }
       if (path === '/session/new') { resetModes(); app.resetMessages(); app.startSession(); replaceActivity([]); }
       else if (path === '/session/select') {
         if (typeof body.id !== 'string' || !body.id || (body.workspace !== undefined && (typeof body.workspace !== 'string' || !nodePath.isAbsolute(body.workspace)))) {
@@ -922,7 +964,21 @@ export async function startWeb(app: App): Promise<void> {
           });
         }
       }
-      else if (path === '/session/rename') store.rename(String(body.id ?? ''), process.cwd(), String(body.title ?? ''));
+      else if (path === '/session/rename' || (desktop && (path === '/session/archive' || path === '/session/pin'))) {
+        const workspace = body.workspace === undefined ? state.config.workspace : body.workspace;
+        const project = state.projects.find(p => p.path === workspace && p.available);
+        const sessions = workspace === state.config.workspace ? state.sessions : project?.sessions;
+        const { id, title } = body;
+        if (typeof workspace !== 'string' || !project || typeof id !== 'string' || !id || !sessions?.some(s => s.id === id)) {
+          throw new ConfigInputError('项目不可用或该项目中没有这个会话');
+        }
+        if (path === '/session/pin') setSessionFlag(workspace, id, 'pinned', body.pinned);
+        else if (path === '/session/archive') setSessionFlag(workspace, id, 'archived', body.archived);
+        else {
+          if (typeof title !== 'string' || !title.trim() || title.length > 100) throw new ConfigInputError('标题须为 1–100 个字符');
+          store.rename(id, workspace, title);
+        }
+      }
       else { json(res, 404, { error: '未知会话操作' }); return; }
       json(res, 200, { ok: true, state: snapshot() }); sendState(); return;
     }

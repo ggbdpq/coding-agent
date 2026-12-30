@@ -86,9 +86,31 @@ func (h *webHistory) recoverTurn(start int, persisted bool) {
 func (h *webHistory) usage() map[string]int {
 	return map[string]int{"prompt_tokens": h.input, "completion_tokens": h.output}
 }
-func (h *webHistory) summary() map[string]any {
-	return map[string]any{"id": h.id, "cwd": h.cwd, "title": h.title(), "label": h.label, "mtime": h.modified, "usage": h.usage()}
+
+const (
+	sessionTitleField = "title"
+	archiveField      = "archived"
+	pinField          = "pinned"
+)
+
+func (s *webServer) sessionSummary(h *webHistory, preview bool) map[string]any {
+	item := map[string]any{"id": h.id, sessionTitleField: h.title(), "mtime": h.modified}
+	if !preview {
+		item["cwd"], item["label"], item["usage"] = h.cwd, h.label, h.usage()
+	}
+
+	key := h.cwd + "\x00" + h.id
+	if s.archivedSessions.ids[key] {
+		item[archiveField] = true
+	}
+
+	if s.pinnedSessions.ids[key] {
+		item[pinField] = true
+	}
+
+	return item
 }
+
 func webInt(v any) int {
 	switch n := v.(type) {
 	case float64:
@@ -278,6 +300,25 @@ func (s *webServer) readHistories() {
 		}
 	}
 }
+
+// 固定与归档独立保存。索引损坏时 ids 保持 nil，避免覆盖原文件。
+type sessionFlag struct {
+	field, file string
+	ids         map[string]bool
+}
+
+func (s *webServer) readSessionFlag(field string) sessionFlag {
+	flag := sessionFlag{field: field, file: filepath.Join(s.app.Config.GocodeDir, "sessions", field+".json")}
+	data, err := os.ReadFile(flag.file)
+	index := map[string]bool{}
+
+	if os.IsNotExist(err) || (err == nil && json.Unmarshal(data, &index) == nil && index != nil) {
+		flag.ids = index
+	}
+
+	return flag
+}
+
 func (s *webServer) titles() map[string]string {
 	titles := map[string]string{}
 	file := filepath.Join(s.app.Config.GocodeDir, "sessions", "titles.json")
@@ -308,7 +349,7 @@ func (s *webServer) histories() []*webHistory {
 }
 func (s *webServer) recent(cwd string) *webHistory {
 	for _, h := range s.histories() {
-		if h.cwd == cwd && h.label != "" {
+		if h.cwd == cwd && h.label != "" && !s.archivedSessions.ids[cwd+"\x00"+h.id] {
 			return h
 		}
 	}

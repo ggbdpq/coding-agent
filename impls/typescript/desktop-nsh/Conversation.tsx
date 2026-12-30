@@ -1,6 +1,6 @@
-import { Clipboard, computed, signal, Scroll, Text, View } from "nsh";
+import { computed, signal, Scroll, Text, View, type ViewRef } from "nsh";
 import { Button, Tooltip, TextView } from "nsh/base";
-import { Brand, Btn, Icon, edge, font, hint, hover, ink, line, mono, muted, soft, surface } from "./Studio";
+import { Btn, Icon, edge, font, hint, hover, ink, line, mono, muted, soft, surface } from "./Studio";
 import type { Prompt, Row, State } from "./runtime";
 
 export type Entry=Row & {preview?:string; request?:Prompt; reads?:Row[]; source?:number; explanation?:string; turn?:number};
@@ -70,20 +70,18 @@ function Details(p:{row:Row}) {
   </View>;
 }
 
-function Tool(p:{row:Entry}) {
-  const selected=signal<Entry>();
-  const open=computed(()=>selected()===p.row);
-  return <View class="mb-3">
+function Tool(p:{row:Entry; open:boolean; toggle:()=>void}) {
+  return <View class="mb-[10px] gap-1">
     <View class="items-start">
-      <Btn label={p.row.reads?"已查看 "+p.row.reads.length+" 个文件":p.row.text+(p.row.output==null?" · 执行中":open()?" · 收起":" · 查看结果")}
-        extra="h-[30px] px-0" icon={p.row.reads?"ok":open()?"down":"next"} tone={p.row.reads?"green":"dim"} size={16}
-        run={()=>selected.set(open()?undefined:p.row)}/>
+      <Btn label={p.row.reads?"已查看 "+p.row.reads.length+" 个文件":p.row.text+(p.row.output==null?" · 执行中":p.open?" · 收起":" · 查看结果")}
+        extra="h-7 px-[5px] gap-[6px]" icon={p.row.reads?"file":"terminal"} size={15}
+        expanded={p.open} run={p.toggle}/>
     </View>
-    {open() && (p.row.reads??[p.row]).map(row=><Details row={row}/>)}
+    {p.open && <Scroll class="max-h-[240px]"><View class="gap-1">{(p.row.reads??[p.row]).map(row=><Details row={row}/>)}</View></Scroll>}
   </View>;
 }
 
-export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Prompt,c:Decision)=>void; trace:()=>void; notify:(s:string)=>void; files:()=>void; reply?:string}) {
+export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Prompt,c:Decision)=>void; trace:()=>void; files:()=>void}) {
   const folded=signal<string>(), more=signal<Prompt>(), confirm=signal<Decision>();
   const open=computed(()=>folded()!==p.row.preview);
   const edit=computed(()=>p.row.text==="edit");
@@ -93,10 +91,7 @@ export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Pr
   const active=computed(()=>p.row.request);
   const denied=computed(()=>p.row.output==="（用户已拒绝）");
   const result=signal<string>();
-  async function copy(value:string,what:string) {
-    try { if (await Clipboard.writeText(value)==="failed") throw Error(); p.notify("已复制"+what); }
-    catch { p.notify("剪贴板不可用，请选中文本复制"); }
-  }
+  let code:ViewRef | undefined;
   function decide(choice:Decision) {
     const request=active();
     if (!request || p.disabled) return;
@@ -121,7 +116,7 @@ export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Pr
       </Button>
       {open() && <Scroll class={"border-t max-h-[228px] "+line}>
         <Scroll horizontal>
-          <View selectable class="py-[9px] min-w-full">
+          <View ref={node=>{code=node}} selectable class="py-[9px] min-w-full">
             {lines().map((l,i)=>{
               const sign=edit() && /^[+ -]/.test(l)?l[0]:"";
               const color=sign==="+"?"text-[#197554] dark:text-[#73d5a7]":sign==="-"?"text-[#bf4041] dark:text-[#ff989a]":ink;
@@ -165,30 +160,58 @@ export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Pr
       </View>}
     </View>
     <View class="mt-[9px] flex-row items-center gap-[5px]">
-      {p.reply && <Btn compact extra="w-7 h-7" label="复制回复" icon="copy" size={15} run={()=>void copy(p.reply!,"回复")}/>}
-      <Btn label="复制代码" icon="code" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={()=>void copy(lines().join("\n"),"预览")}/>
+      {open() && <Btn label="选中差异" tip="选中预览后按 Ctrl+C 复制" icon="select" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={()=>code?.selectAll()}/>}
       <View class="flex-1"/>
       <Btn label="查看轨迹" icon="route" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={p.trace}/>
     </View>
   </View>;
 }
 
-export function Message(p:Parameters<typeof Patch>[0] & {model:string; size:number}) {
+type MessageProps=Parameters<typeof Patch>[0] & {
+  size:number; insert:(text:string)=>void; streaming:boolean;
+  openTools:ReadonlySet<number>; toggleTool:(source:number)=>void;
+};
+
+function MessageActions(p:{row:Entry; select:()=>void; insert:(text:string)=>void}) {
+  const user=computed(()=>p.row.role==="你");
+  return <View class="flex-row gap-px items-center">
+    <Btn id={user()?"select-message":"select-answer"} label="选中全文 · Ctrl+C 复制"
+      icon="select" size={16} compact extra="w-7 h-7" run={p.select}/>
+    {user()?<Btn id="reuse-message" label="放回输入框编辑" icon="edit" size={15} compact extra="w-7 h-7"
+        run={()=>p.insert(p.row.text)}/>:
+      <Btn id="quote-answer" label="引用回复" icon="quote" size={16} compact extra="w-7 h-7"
+        run={()=>p.insert(p.row.text.replace(/^/gm,"> ")+"\n")}/>}
+  </View>;
+}
+
+function Question(p:Pick<MessageProps,"row"|"size"|"insert">) {
+  const over=signal(false), focused=signal(false);
+  let bubble:ViewRef | undefined;
+  return <View class="flex-row items-center justify-end gap-2 pt-1 pb-[18px]"
+    onMouseEnter={()=>over.set(true)} onMouseLeave={()=>over.set(false)}
+    onFocusIn={()=>focused.set(true)} onFocusOut={()=>focused.set(false)}>
+    <View style={{opacity:over()||focused()?1:0}}><MessageActions row={p.row} insert={p.insert} select={()=>bubble?.selectAll()}/></View>
+    <View ref={node=>{bubble=node}} selectable class={"shrink rounded-[18px] px-4 py-[10px] "+soft} style={{maxWidth:"81%"}}>
+      <Text class={ink} style={{fontFamily:font,fontSize:p.size,lineHeight:p.size*1.58}}>{p.row.text}</Text>
+    </View>
+  </View>;
+}
+
+export function Message(p:MessageProps) {
+  let answer:ViewRef | undefined;
   return <View>
     {p.row.preview!=null ? <Patch {...p}/> :
-      p.row.role==="你" ? <View class="pt-[2px] gap-[22px] pb-[11px]">
-        <View selectable class={"self-end rounded-[18px] rounded-br-[5px] px-[17px] pt-[10px] pb-3 "+soft} style={{maxWidth:"86%"}}>
-          <Text class={ink} style={{fontFamily:font,fontSize:p.size,lineHeight:p.size*1.7}}>{p.row.text}</Text>
-        </View>
-        <View class="flex-row items-center gap-[9px]">
-          <Brand small/>
-          <Text class={"font-semibold text-sm "+ink}>Tcode</Text>
-          <Text class={"text-xs "+hint}>{p.model}</Text>
-        </View>
-      </View> : p.row.role==="工具" ? <Tool row={p.row}/> :
+      p.row.role==="你" ? <Question {...p}/> :
+      p.row.role==="工具" ? <Tool row={p.row} open={p.openTools.has(p.row.source!)} toggle={()=>p.toggleTool(p.row.source!)}/> :
       p.row.role==="记录" ? <View selectable><Text class={"py-1 text-sm "+muted}>{p.row.text}</Text></View> :
-      <TextView selectable markdown={p.row.text} class={"-mt-px mb-px "+ink} styles={{paragraph:{fontSize:p.size,lineHeight:p.size*1.8,fontFamily:font}}} options={{streaming:true}}
-        links="report" codeBlockActions={[{id:"copy"}]} renderImage={img=><Text class={muted}>{img.alt || "图片"}</Text>}/>}
+      <View class="pb-3">
+        <TextView ref={v=>{answer=v.node}} selectable markdown={p.row.text} class={ink}
+          styles={{paragraph:{fontSize:p.size,lineHeight:p.size*1.75,fontFamily:font},
+            listItemContent:{fontSize:p.size,lineHeight:p.size*1.75,fontFamily:font}}}
+          options={{streaming:p.streaming}} links="report"
+          renderImage={img=><Text class={muted}>{img.alt || "图片"}</Text>}/>
+        {!p.streaming && !!p.row.text && <View class="mt-[6px] -ml-[5px] items-start"><MessageActions row={p.row} insert={p.insert} select={()=>answer?.selectAll()}/></View>}
+      </View>}
   </View>;
 }
 

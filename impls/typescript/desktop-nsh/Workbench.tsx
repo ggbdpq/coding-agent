@@ -1,18 +1,20 @@
-import { cleanup, computed, keymap, List, Scroll, setColorScheme, signal, Storage, Text, View, type InputRef, type ListRef } from "nsh";
-import { Button, Input, Select, Tooltip } from "nsh/base";
+import { cleanup, computed, effect, keymap, List, Scroll, setColorScheme, signal, Storage, Text, View, type InputRef, type ListRef } from "nsh";
+import { Button, Input, Menu, MenuItem, Select, Tooltip } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
-import type { Backend, Launcher, Prompt } from "./runtime";
+import type { Backend, Launcher, Prompt, State } from "./runtime";
 import { controller, empty } from "./switch";
-import { Brand, Btn, Icon, Mascot, dark, edge, font, hint, hover, ink, line, muted, selected, soft, surface } from "./Studio";
+import { Brand, Btn, Icon, dark, edge, font, hint, hover, ink, line, muted, selected, soft, surface } from "./Studio";
 import { conversation, Message, Trace, trajectory } from "./Conversation";
 
 const field="h-10 rounded-lg px-3 focus:ring-2 border "+edge+" "+ink+" "+surface;
 const warning="text-amber-800 dark:text-amber-300";
+const selectPopup="rounded-lg border p-1 shadow-md "+surface+" "+edge;
+const selectItem="rounded-md py-2 px-3 text-[13px] focus:bg-zinc-100 dark:focus:bg-zinc-700 "+ink;
 const quick=[
-  ["code","blue","审查代码","审查最近的代码改动，按风险排序，先不要修改文件。"],
-  ["bug","orange","排查问题","帮我定位最近一次失败的原因，给出最小修复方案。"],
-  ["flask","green","补充测试","补一条覆盖边界情况的回归测试，先让我确认差异。"],
-  ["book","purple","理解项目","梳理项目入口、关键模块和一次请求的执行路径。"],
+  ["code","审查代码","审查最近的代码改动，按风险排序，先不要修改文件。"],
+  ["bug","排查问题","帮我定位最近一次失败的原因，给出最小修复方案。"],
+  ["flask","补充测试","补一条覆盖边界情况的回归测试，先让我确认差异。"],
+  ["book","理解项目","梳理项目入口、关键模块和一次请求的执行路径。"],
 ] as const;
 
 function sessionDate(ms:number) {
@@ -27,8 +29,8 @@ function sessionDate(ms:number) {
 
 function SettingSelect(p:{label:string; values:string[]; value:string; width:number; choose:(value:string)=>void}) {
   return <Select accessibilityLabel={p.label} items={p.values.map(value=>({value,title:value}))} value={p.value}
-    popupClass={"rounded-lg border p-1 shadow-md "+surface+" "+edge}
-    itemClass={"rounded-md py-2 px-3 text-[13px] focus:bg-zinc-100 dark:focus:bg-zinc-700 "+ink}
+    popupClass={selectPopup}
+    itemClass={selectItem}
     trigger={<View class={"h-8 pl-[10px] pr-1 border rounded-lg flex-row items-center "+edge+" "+hover} style={{width:p.width}}>
       <Text class={"flex-1 text-[13px] "+ink}>{p.value}</Text>
       <Icon name="down" size={15}/>
@@ -42,12 +44,15 @@ export function Workbench(props:{start:Launcher}) {
   const confirm = signal(false), settings = signal(false), rename = signal(false);
 
   const endpoint = signal(""), model = signal(""), protocol = signal("auto"), limit = signal(""), key = signal("");
+  const editing=signal<{workspace:string; id:string} | null>(null), archivesOpen=signal(false);
   const title = signal(""), away = signal(false);
   const narrow=signal(false), short=signal(false), collapsed=signal(false), drawer=signal(false), query=signal("");
   const sidebar=computed(()=>narrow()?drawer():!collapsed());
   const trace=signal(false), diagnostics=signal(false), permissions=signal(false);
   const inputHeight=signal(0), width=signal(1100), height=signal(780);
-  const searching=signal(false), folded=signal(false), files=signal(false), options=signal(false);
+  const searching=signal(false), projectsFolded=signal(false), sessionsFolded=signal(true);
+  const expanded=signal(new Set<string>()), pinExpanded=signal<boolean | null>(null);
+  const files=signal(false), options=signal(false);
   const engine=signal(false), notice=signal(""), revert=signal(""), chatSize=signal(15), ctrlEnter=signal(false);
   const tight=computed(()=>width()<=680);
   const rail=computed(()=>narrow()?250:Math.max(222,Math.min(258,Math.round(width()*.21))));
@@ -60,6 +65,14 @@ export function Workbench(props:{start:Launcher}) {
 
   const fresh=computed(()=>!rows().length && !state().pending.length && !state().busy);
   const entries=computed(()=>conversation(state()));
+  // 列表项会随快照或虚拟滚动重建，展开状态在本次会话内按原始行号保存。
+  const openTools=signal(new Set<number>());
+  function toggleTool(source:number) {
+    const open=new Set(openTools());
+    if (open.has(source)) open.delete(source);
+    else open.add(source);
+    openTools.set(open);
+  }
   const timeline=computed(()=>tabSeen()?trajectory(entries(),state().marks):[]);
   const pending = computed(()=>state().pending);
   const projects = computed(()=>state().projects);
@@ -70,17 +83,23 @@ export function Workbench(props:{start:Launcher}) {
   const host = controller(props.start,next=>{
     const session = next.active ? JSON.stringify([next.active,next.state.project,next.state.session]) : "";
     const changed = session !== activeSession;
+    if (view().active!==next.active) {
+      expanded.set(new Set());
+      pinExpanded.set(null);
+    }
     if (changed) {
       if (activeSession && draft()) drafts.set(activeSession,draft());
       else drafts.delete(activeSession);
       activeSession = session;
       draft.set(drafts.get(session) ?? "");
       rename.set(false);
+      editing.set(null);
       tabSeen.set(false);
+      openTools.set(new Set());
       notice.set("");
-      folded.set(false);
+      if (next.state.project) expanded.set(new Set(expanded()).add(next.state.project));
       files.set(false);
-      searching.set(false);
+      closeSearch();
       revert.set("");
       inputHeight.set(0);
       composing=false;
@@ -90,7 +109,6 @@ export function Workbench(props:{start:Launcher}) {
       trace.set(false);
       drawer.set(false);
       permissions.set(false);
-      query.set("");
     }
     if (next.state.busy || !next.state.online || next.target) permissions.set(false);
     if (!next.active) {
@@ -117,7 +135,7 @@ export function Workbench(props:{start:Launcher}) {
     (command()?!fixed():state().ready && (!state().busy || state().canQueue)));
   const commands=computed(()=>state().commands.filter(c=>("/"+c.name).startsWith(draft().trim())));
   async function submit() {
-    if (!allowed() || composing || settings() || options() || files() || confirm()) return;
+    if (!allowed() || composing || modal() || confirm()) return;
     const text=draft(), s=state(), session=activeSession;
     notice.set("");
     const ref=/(^|\s)@\S/.test(text);
@@ -129,6 +147,11 @@ export function Workbench(props:{start:Launcher}) {
     const message=ref?text+"\n\n请用 read 读取上面 @ 引用的项目文件，如果读取失败请说明原因。":text;
     const ok=await act(command()?{kind:"command",line:text.trim()}:{kind:s.busy?"queue":"send",text:message});
     if (ok && draft()===text && session===activeSession) draft.set("");
+  }
+  function insertMessage(text:string) {
+    if (composing) return;
+    draft.set(draft() ? draft()+"\n"+text : text);
+    draftField?.focus();
   }
   function preset(text:string) {
     if (composing) return;
@@ -195,9 +218,41 @@ export function Workbench(props:{start:Launcher}) {
   cleanup(Application.on("quitRequest", requestClose));
 
   const search = computed(()=>query().trim().toLowerCase());
-  const filtered = computed(()=>sessions().filter(s=>(s.id!==state().session || !fresh()) && (s.title || "新会话").toLowerCase().includes(search())));
+  // 固定项在导航中只出现一次；搜索仍覆盖整个当前项目。
+  const filtered = computed(()=>sessions().filter(s=>!s.archived && (searching() || !s.pinned) &&
+    (s.id!==state().session || !fresh()) && (s.title || "新会话").toLowerCase().includes(search())));
+  const marked=computed(()=>projects().flatMap(p=>
+    (p.path===state().project?sessions():p.sessions??[]).filter(s=>s.pinned || s.archived)
+      .map(s=>({...s,path:p.path,project:p.name}))));
+  const archived=computed(()=>marked().filter(s=>s.archived));
+  const pinned=computed(()=>marked().filter(s=>s.pinned && !s.archived).sort((a,b)=>(b.mtime??0)-(a.mtime??0)));
+  const pinsOpen=computed(()=>pinExpanded()??(pinned().length>0));
   const activeProject = computed(()=>projects().find(p=>p.path===state().project)?.name);
-  const canNew = computed(()=>!fixed() && state().ready && !settings() && !options() && !files());
+  const modal=computed(()=>!!editing() || settings() || options() || files());
+  const canEdit=computed(()=>!fixed() && state().ready);
+  const canNew = computed(()=>canEdit() && !modal());
+
+  function ProjectPicker() {
+    return <View class="max-w-full items-center">
+      {!projects().length ?
+        <Btn id="project-picker" label="选择项目" icon="folder" disabled={fixed()} run={()=>void act({kind:"pick"})}/>:
+        <Select testID="project-picker" accessibilityLabel="切换项目" disabled={fixed()}
+          value={state().project || null}
+          items={[...projects().map(p=>({value:p.path,title:p.name,disabled:!p.available})),{value:"pick",title:"打开其他目录…"}]}
+          popupClass={selectPopup}
+          itemClass={selectItem}
+          trigger={<View class={"h-8 max-w-[300px] px-2 rounded-lg flex-row gap-[6px] items-center "+hover}>
+            <Icon name="folder" size={16}/>
+            <Text class={"shrink "+(fresh()?"text-[15px] ":"text-[13px] ")+muted} style={{fontFamily:font,numberOfLines:1}}>{activeProject()||"选择项目"}</Text>
+            <Icon name="down" size={14}/>
+          </View>}
+          onChange={({value})=>{
+            if (!value || fixed() || value===state().project) return;
+            void act(value==="pick"?{kind:"pick"}:{kind:"project",path:value});
+          }}/>}
+    </View>;
+  }
+
   function showSidebar(visible:boolean) {
     if (narrow()) drawer.set(visible);
     else collapsed.set(!visible);
@@ -207,27 +262,52 @@ export function Workbench(props:{start:Launcher}) {
     settings.set(false);
     draftField?.focus();
   }
-  function newChat() {
-    if (canNew()) void act({kind:"new"}).then(ok=>{ if (ok) draftField?.focus(); });
+  function newChat() { void startChat(state().project); }
+  async function startChat(path:string) {
+    if (!canNew()) return;
+    if (path!==state().project && !await act({kind:"project",path})) return;
+    if (path===state().project && canNew() && await act({kind:"new"})) draftField?.focus();
   }
   function changeTitle() {
-    if (fixed() || !state().ready || (rename() && !title().trim())) return;
+    if (!canEdit() || (rename() && !title().trim())) return;
     if (!rename()) { title.set(state().title); rename.set(true); }
     else void act({kind:"rename",title:title(),id:state().session}).then(ok=>{if (ok) rename.set(false)});
   }
 
-  const recent=computed(()=>sessions().find(s=>s.id!==state().session && s.label!==""));
-  function resume(id:string) {
-    if(fixed()) return;
-    drawer.set(false);
+  async function saveTitle() {
+    const target=editing();
+    if (target && canEdit() && title().trim() && await act({kind:"rename",...target,title:title().trim()})) editing.set(null);
+  }
+  async function pin(workspace:string,id:string,value:boolean) {
+    if (!canEdit() || !await act({kind:"pin",workspace,id,pinned:value})) return;
+    if (value || !pinned().length) pinExpanded.set(null);
+  }
+  function archive(workspace:string,id:string,archived:boolean) {
+    if (canEdit()) void act({kind:"archive",workspace,id,archived});
+  }
+  const recent=computed(()=>sessions().find(s=>!s.archived && s.id!==state().session && s.label!==""));
+  function closeSearch() {
     searching.set(false);
     query.set("");
-    void act({kind:"select",id});
+  }
+  function resume(id:string, path=state().project) {
+    const current=path===state().project && id===state().session;
+    if (!current && fixed()) return;
+    closeSearch();
+    if (current) return task();
+    drawer.set(false);
+    void act({kind:"select",id,workspace:path===state().project?undefined:path});
+  }
+  // 只展开导航树。选择具体会话时才由 resume 切换工作区。
+  function toggleProject(path:string) {
+    const open=new Set(expanded());
+    if (open.has(path)) open.delete(path);
+    else open.add(path);
+    expanded.set(open);
   }
   function searchSessions() {
     if (modal()) return;
     showSidebar(true);
-    folded.set(false);
     searching.set(true);
     setTimeout(()=>searchField?.focus(),0);
   }
@@ -236,27 +316,104 @@ export function Workbench(props:{start:Launcher}) {
   function escape() {
     if (composing) return;
     if (confirm()) confirm.set(false);
+    else if (editing()) editing.set(null);
     else if (engine()) engine.set(false);
     else if (files()) files.set(false);
     else if (settings()) leaveSettings();
     else if (options()) options.set(false);
     else if (permissions()) permissions.set(false);
     else if (rename()) rename.set(false);
+    else if (searching()) closeSearch();
     else if (diagnostics()) diagnostics.set(false);
-    else if (searching()) { searching.set(false); query.set(""); }
     else if (drawer()) drawer.set(false);
     else if (notice()) notice.set("");
     else draftField?.focus();
   }
+  // 搜索和侧栏改名都允许在原生输入框内按 Esc 取消。
+  effect(()=>keymap.bind("escape",escape,{when:editing() || (searching() && sidebar() && !modal() && !rename())?"always":undefined}));
   cleanup(keymap.bind({
     "mod+n":newChat,"mod+j":newChat,"mod+,":showOptions,
-    "mod+k":searchSessions,"mod+b":()=>{if(!modal())showSidebar(!sidebar())},"escape":escape,
+    "mod+k":searchSessions,"mod+b":()=>{if(!modal())showSidebar(!sidebar())},
     "mod+enter":()=>{if (Date.now()-compositionEnd>40 && !trace()) void submit()},
   }));
   const status=computed(()=>!view().active?state().status:!state().online?"离线 · 正在重连":
     pending().length?"待审批":state().busy?"运行中":!state().project?"请选择项目":!state().ready?"模型未配置":"已连接");
-  const sideBtn="h-[37px] px-[11px] gap-[11px]";
-  const modal=computed(()=>settings() || options() || files());
+  const sideBtn="h-[34px] px-[10px] gap-[9px]";
+  const groupTitle="text-xs font-medium "+muted;
+
+  const menuItem="flex-row items-center gap-[10px] px-[10px] h-[34px] rounded-[7px] focus:bg-zinc-100 dark:focus:bg-zinc-700 "+hover;
+  function Thread(p:{path:string; project?:string; item:State["sessions"][number]; active:boolean; index:number}) {
+    const over=signal(false), focus=signal(false), menu=signal(false);
+    const label=p.item.title || "新会话";
+    const height=p.project?"h-11 ":"h-8 ";
+    return <View class={height+"flex-row items-center rounded-lg pr-1 "+(p.active?selected:menu()?soft:hover)}
+      onMouseEnter={()=>over.set(true)} onMouseLeave={()=>over.set(false)}
+      onFocusIn={()=>focus.set(!over())} onFocusOut={()=>focus.set(false)}>
+      <Button accessibilityLabel={p.project?label+" · "+p.project:label} accessibilityState={{selected:p.active}}
+        class={height+"flex-1 min-w-0 pl-[10px] rounded-lg justify-center focus-visible:ring-2"}
+        tooltip={<Tooltip class="bg-zinc-800 rounded-lg px-3 py-1 max-w-96"><Text class="text-xs text-white">{p.project?label+" · "+p.path:label}</Text></Tooltip>}
+        disabled={fixed() && !p.active} onPress={()=>resume(p.item.id,p.path)}>
+        <Text class={"text-[13px] "+(p.active?"font-medium ":"")+ink} style={{fontFamily:font,numberOfLines:1}}>{label}</Text>
+        {p.project && <Text class={"text-[11px] "+hint} style={{numberOfLines:1}}>{p.project}</Text>}
+      </Button>
+      <View class="w-[34px] h-8 items-center justify-center">
+        {menu() || (canEdit() && (over() || focus())) ?
+          <Menu accessibilityLabel={label+" 的更多操作"}
+            open={menu()} onOpenChange={e=>menu.set(e.open)} offset={3} align="end"
+            popupClass={"w-[148px] rounded-xl p-[5px] border shadow-lg "+line+" "+surface}
+            trigger={<View testID={"thread-more-"+p.index} class={"items-center justify-center w-7 h-7 rounded-[7px] "+(menu()?selected:"hover:bg-black/5 dark:hover:bg-white/10")}>
+              <Icon name="more" size={18} tone="ink"/>
+            </View>}>
+            <MenuItem class={menuItem} disabled={!canEdit()} onSelect={()=>void pin(p.path,p.item.id,!p.item.pinned)}>
+              <Icon name={p.item.pinned?"unpin":"pin"} size={16}/>
+              <Text class={"text-[13px] "+ink}>{p.item.pinned?"取消固定":"固定"}</Text>
+            </MenuItem>
+            <MenuItem class={menuItem} disabled={!canEdit()} onSelect={()=>{
+              rename.set(false); title.set(label); editing.set({workspace:p.path,id:p.item.id});
+            }}>
+              <Icon name="edit" size={16}/><Text class={"text-[13px] "+ink}>重命名</Text>
+            </MenuItem>
+            <MenuItem class={menuItem} disabled={!canEdit()} onSelect={()=>archive(p.path,p.item.id,true)}>
+              <Icon name="archive" size={16}/><Text class={"text-[13px] "+ink}>归档</Text>
+            </MenuItem>
+          </Menu>:p.active && state().busy ? <View class="w-[7px] h-[7px] rounded-full bg-[#e28a39]"/>:
+            !!p.item.mtime && <Text testID={"thread-date-"+p.index} class={"text-[11px] "+hint}>{sessionDate(p.item.mtime)}</Text>}
+      </View>
+    </View>;
+  }
+  function Threads(p:{path:string; items:State["sessions"]; id?:string}) {
+    const all=signal(false);
+    const active=(id:string)=>p.path===state().project && id===state().session;
+    const limit=6;
+    const visible=computed(()=>!p.id || all()?p.items:p.items.filter((s,i)=>i<limit || active(s.id)));
+    return <View testID={p.id} class={p.id?"ml-5 mb-1 gap-px":"gap-px"}>
+      {visible().map((s,i)=><Thread path={p.path} item={s} active={active(s.id)} index={i}/>)}
+      {p.id && !p.items.length && <Text class={"px-[10px] py-1 text-xs "+hint}>{pinned().some(s=>s.path===p.path)?"暂无其他会话":"暂无会话"}</Text>}
+      {p.id && (all() || visible().length<p.items.length) && <Btn left text={"text-xs "+muted}
+        label={all()?"收起会话":"显示更多"} run={()=>all.set(!all())}/>}
+    </View>;
+  }
+  function Project(p:{project:State["projects"][number]; index:number}) {
+    const path=p.project.path;
+    const active=computed(()=>path===state().project);
+    const open=computed(()=>p.project.available && expanded().has(path));
+    const items=computed(()=>active()?filtered():p.project.sessions?.filter(s=>!s.archived && !s.pinned));
+    const over=signal(false), focus=signal(false);
+    return <View>
+      <View class="flex-row items-center pr-1" onMouseEnter={()=>over.set(true)} onMouseLeave={()=>over.set(false)}
+        onFocusIn={()=>focus.set(!over())} onFocusOut={()=>focus.set(false)}>
+        <Btn id={"project-"+p.index} label={p.project.name} expanded={open()} left
+          tip={path} icon={open()?"open":"folder"} size={16}
+          text={"text-[13px] "+(active()?"font-semibold "+ink:muted)} extra="flex-1 h-[34px] pl-[10px] gap-[8px]"
+          disabled={!p.project.available} run={()=>toggleProject(path)}/>
+        <View class="w-7 h-7">{(over() || focus()) && <Btn id={"project-new-"+p.index} label={"在 "+p.project.name+" 新建会话"} icon="add" compact size={15}
+          extra="w-7 h-7" disabled={!canNew() || !p.project.available} run={()=>void startChat(path)}/>}</View>
+      </View>
+      {open() && (!items() && p.project.sessionCount ?
+        <Text class={"ml-5 px-[10px] py-1 text-xs "+hint}>{p.project.sessionCount+" 个会话 · 需更新后端"}</Text>:
+        <Threads id={"threads-"+p.index} path={path} items={items()??[]}/>)}
+    </View>;
+  }
 
   return <Window id="main" title="Tcode" defaultSize={{width:1100,height:780}} minSize={{width:560,height:500}}
     closeOnPress={false} onClosePress={requestClose}>
@@ -268,75 +425,87 @@ export function Workbench(props:{start:Launcher}) {
       if (small!==narrow()) { narrow.set(small); drawer.set(false); }
     }}>
       {sidebar() && <View testID="sidebar" style={narrow()?{width:rail(),position:"absolute",top:0,left:0,bottom:0,zIndex:10}:{width:rail()}}
-        class={"bg-[#f7f7f8] dark:bg-[#17181a] px-3 border-r "+line}>
-        <View class="flex-row items-center gap-[10px] pl-[9px] pr-[3px] h-16">
-          <Brand/>
-          <Text class={"font-semibold flex-1 "+ink} style={{fontFamily:font,fontSize:19,letterSpacing:-.65}}>Tcode</Text>
-          <Btn id="collapse" icon="panel" size={18} compact label="收起侧栏" run={()=>showSidebar(false)}/>
+        class={"bg-[#fafafa] dark:bg-[#17181a] px-2 border-r "+line}>
+        <View class="flex-row items-center gap-2 pl-[10px] pr-1 h-[54px]">
+          <Brand small/>
+          <Text class={"font-semibold flex-1 text-base "+ink} style={{fontFamily:font}}>Tcode</Text>
+          <Btn id="collapse" icon="panel" size={18} compact label="收起侧栏" tip="收起侧栏  Ctrl B" run={()=>showSidebar(false)}/>
         </View>
-        <View class="gap-[3px] pt-[5px]">
-          <Btn label="新建会话" icon="add" size={18} left text={"text-sm "+ink} active={fresh()} extra={sideBtn} hint="Ctrl J" run={newChat} disabled={!canNew()}/>
-          {searching()?<View class={"flex-row h-[37px] px-2 rounded-lg items-center focus-within:ring-2 "+surface}>
-            <Icon name="search"/>
+        <View class="gap-[2px]">
+          <Btn label="新建会话" icon="plus" size={18} tone="ink" active={fresh()} left text={"text-sm "+ink} tip="新建会话  Ctrl N"
+            extra={sideBtn+(fresh()?" bg-white dark:bg-[#303135] shadow-sm":"")} run={newChat} disabled={!canNew()}/>
+          {searching()?<View class={"flex-row h-[34px] pl-[10px] rounded-lg items-center focus-within:ring-2 "+surface}>
+            <Icon name="search" size={18}/>
             <Input testID="search" ref={node=>{searchField=node}} accessibilityLabel="搜索会话" placeholder="搜索当前项目"
-              class={"flex-1 px-2 h-9 text-sm "+ink} value={query()} onChange={e=>query.set(e.value)} onSubmit={()=>{if(filtered().length)resume(filtered()[0].id)}}/>
-            <Btn label="关闭搜索" compact icon="close" run={escape}/>
-          </View>:<Btn label="搜索会话" icon="search" size={18} left text={"text-sm "+ink} extra={sideBtn} hint="Ctrl K" run={searchSessions}/>}
+              class={"flex-1 px-2 h-8 text-sm "+ink} value={query()} onChange={e=>query.set(e.value)} onSubmit={()=>{if(filtered().length)resume(filtered()[0].id)}}/>
+            <Btn label="关闭搜索" compact icon="close" run={closeSearch}/>
+          </View>:<Btn label="搜索会话" icon="search" size={18} tone="ink" left text={"text-sm "+ink} extra={sideBtn} tip="搜索会话  Ctrl K" run={searchSessions}/>}
+          <Btn label="项目文件" icon="file" size={18} tone="ink" left text={"text-sm "+ink} extra={sideBtn} run={openFiles} disabled={unavailable()}/>
         </View>
-        <View class="flex-row items-center justify-between mt-[22px] pl-[11px] pr-[5px] pb-[6px]">
-          <Text class={"text-xs font-medium "+hint}>项目</Text>
-          <Btn icon="plus" label="选择项目目录" compact extra="w-[26px] h-[26px]" run={()=>void act({kind:"pick"})} disabled={fixed()}/>
-        </View>
-        <Scroll class="flex-1">
-          <View>
-            {projects().map((project,index)=><View>
-              <Btn id={"project-"+index} label={project.name} tip={project.path} left icon={project.path===state().project&&!folded()?"open":"folder"}
-                size={18} extra="h-[39px] pl-[10px] gap-[9px] disabled:opacity-90" text={"text-sm font-medium "+ink}
-                disabled={!project.available || (project.path!==state().project && fixed())}
-                run={()=>project.path===state().project?folded.set(!folded()):void act({kind:"project",path:project.path})}/>
-              {project.path===state().project && !folded() && <View class="mb-[5px]">
-                {filtered().map(s=><View class={"flex-row items-center rounded-lg "+(s.id===state().session?selected:"")}>
-                  <View class="flex-1 min-w-0">
-                    <Btn label={s.title || "新会话"} tip={s.title} left disabled={fixed() && s.id!==state().session}
-                      text={"text-[13px] "+(s.id===state().session?ink:muted)} extra="pl-[37px] pr-[6px] h-[34px] disabled:opacity-90"
-                      run={()=>s.id===state().session?task():resume(s.id)}/>
-                  </View>
-                  {s.id===state().session && state().busy ? <View class="mr-[14px] w-[7px] h-[7px] rounded-full bg-[#e28a39]"/>:
-                    !!s.mtime && <Text class={"pr-[10px] text-[11.5px] "+hint}>{sessionDate(s.mtime)}</Text>}
-                </View>)}
-                {!!filtered().length && <View class={"absolute left-[18px] top-[5px] bottom-[6px] border-l "+edge} style={{pointerEvents:"none"}}/>}
-                {searching() && !filtered().length && <Text class={"px-2 py-1 text-xs "+muted}>当前项目无匹配会话</Text>}
+        <Scroll class="flex-1 mt-4">
+          <View class="pb-3">
+            {!searching() && <View class="mb-3">
+              <Btn id="pinned-toggle" label="已固定" expanded={pinsOpen()} left text={groupTitle}
+                run={()=>pinExpanded.set(!pinsOpen())}/>
+              {pinsOpen() && <View testID="pinned-threads" class="gap-px">
+                {pinned().map((s,i)=><Thread path={s.path} project={s.project} item={s} index={i}
+                  active={s.path===state().project && s.id===state().session}/>)}
+                {!pinned().length && <Text class={"px-2 py-1 text-xs "+hint}>在会话菜单中选择「固定」</Text>}
               </View>}
-            </View>)}
+            </View>}
+            {!searching() && <View class="mb-3">
+              <View class="flex-row items-center pr-1">
+                <Btn id="projects-toggle" label="项目" expanded={!projectsFolded()} left extra="flex-1" text={groupTitle}
+                  run={()=>projectsFolded.set(!projectsFolded())}/>
+                <Btn icon="plus" label="选择项目目录" compact extra="w-7 h-7" run={()=>void act({kind:"pick"})} disabled={fixed()}/>
+              </View>
+              {!projectsFolded() && projects().map((project,index)=><Project project={project} index={index}/>)}
+            </View>}
+            <View class="flex-row items-center pr-1">
+              {searching()?<Text class={"flex-1 h-8 px-2 py-2 "+groupTitle}>搜索结果</Text>:
+                <Btn id="sessions-toggle" label="最近对话" expanded={!sessionsFolded()} left extra="flex-1" text={groupTitle}
+                  run={()=>sessionsFolded.set(!sessionsFolded())}/>}
+              <Btn id="sessions-new" icon="plus" compact label="在当前项目新建会话" extra="w-7 h-7" run={newChat} disabled={!canNew()}/>
+            </View>
+            {(searching() || !sessionsFolded()) && <Threads path={state().project} items={filtered()}/>}
+            {!searching() && archived().length>0 && <View class="mt-3">
+              <Btn id="archives-toggle" label="已归档" left expanded={archivesOpen()} text={groupTitle}
+                run={()=>archivesOpen.set(!archivesOpen())}/>
+              {archivesOpen() && archived().map((s,i)=><View class="flex-row items-center h-11 pl-[10px] pr-1 gap-2">
+                <View class="flex-1 min-w-0">
+                  <Text class={"text-[13px] "+ink} style={{numberOfLines:1}}>{s.title}</Text>
+                  <Text class={"text-[11px] "+hint} style={{numberOfLines:1}}>{s.project}</Text>
+                </View>
+                <Btn id={"restore-"+i} label="恢复" tip={"恢复到 "+s.path} text={"text-xs "+ink}
+                  disabled={!canEdit()} run={()=>archive(s.path,s.id,false)}/>
+              </View>)}
+            </View>}
+            {searching() && !filtered().length && <Text class={"px-2 py-1 text-xs "+muted}>当前项目无匹配会话</Text>}
           </View>
         </Scroll>
-        <View class={"pt-2 pb-3 border-t "+line}>
-          <Btn label="设置" extra={sideBtn} icon="settings" size={18} left hint="Ctrl ," run={showOptions}/>
+        <View class="py-2">
+          <Btn label="设置" extra={sideBtn} icon="settings" size={18} left tip="设置  Ctrl ," run={showOptions}/>
         </View>
       </View>}
       {narrow() && drawer() && <Button accessibilityLabel="关闭侧栏" onPress={()=>drawer.set(false)}
         class="absolute inset-0 bg-black/20" style={{zIndex:5}}/>}
       <View class="flex-1 min-w-0">
-        <View testID="header" class={"flex-row items-center gap-[6px] h-[54px] "+(width()>1060?"pl-5 pr-[18px] ":tight()?"px-[9px] ":"px-[14px] ")+(fresh()?"":"border-b pb-px "+line)}>
+        <View testID="header" class={"flex-row items-center gap-[6px] h-[54px] "+(width()>1060?"pl-5 pr-[18px] ":tight()?"px-[9px] ":"px-[14px] ")}>
           {!sidebar() && <Btn id="expand" icon="panel" compact label="展开侧栏" run={()=>showSidebar(true)}/>}
           <View class="flex-1 min-w-0 flex-row items-center gap-[5px]">
-            {(fresh()||width()>1060) && !rename() && <View style={{maxWidth:narrow()?"60%":"45%"}}>
-              <Btn label={activeProject()||"打开项目"} icon="folder" size={16} arrow tip={state().project || "选择项目目录"}
-                text={"text-[13.5px] font-medium "+muted}
-                run={()=>state().project?showSidebar(!sidebar()):void act({kind:"pick"})}/>
-            </View>}
-            {(fresh()||width()>1060) && !rename() && <Text class="text-[#dcdcde] dark:text-[#414249] mx-[3px]">/</Text>}
+            {!fresh() && width()>1060 && !rename() && <View style={{maxWidth:"45%"}}><ProjectPicker/></View>}
+            {!fresh() && width()>1060 && !rename() && <Text class="text-[#dcdcde] dark:text-[#414249] mx-[3px]">/</Text>}
             {rename()?<View class="flex-1 flex-row gap-1">
               <Input testID="title" autoFocus class={"flex-1 "+field} value={title()} onChange={e=>title.set(e.value)} onSubmit={changeTitle}/>
               <Btn label="保存标题" disabled={!title().trim() || fixed()} icon="check" compact run={changeTitle}/>
             </View>:<View class="shrink min-w-0">
-              <Btn id="rename" label={state().title||"新会话"} tip={(state().title||"新会话")+" · 重命名"} arrow={!fresh()} text={"text-sm font-semibold "+ink}
+              <Btn id="rename" label={state().title||"新会话"} tip={(state().title||"新会话")+" · 重命名"} endIcon={fresh()?undefined:"edit"} size={14} text={"text-sm font-semibold "+ink}
                 disabled={fixed()||!state().ready} extra="px-[5px] disabled:opacity-100" run={changeTitle}/>
             </View>}
           </View>
-          {!fresh() && <View class={"flex-row gap-px p-[3px] rounded-[10px] mr-[11px] "+soft}>
+          {!fresh() && <View class="flex-row gap-px mr-[7px]">
             {["对话","轨迹"].map((label,i)=><Btn label={label} active={trace()===!!i}
-              extra={"w-[50px] h-7 "+(trace()===!!i?surface+" shadow-sm":"")} run={()=>switchTrace(!!i)}/>)}
+              extra={"w-[50px] h-8 "+(trace()===!!i?soft:"")} run={()=>switchTrace(!!i)}/>)}
           </View>}
           <View class="flex-row items-center gap-[3px]">
             <Button testID="engine" accessibilityLabel="切换后端" class={"flex-row h-8 items-center gap-2 rounded-lg px-[9px] "+hover}
@@ -346,7 +515,7 @@ export function Workbench(props:{start:Launcher}) {
               <Icon name="down" size={13}/>
             </Button>
             {!tight() && <View class={"h-[15px] border-l mx-[5px] "+line}/>}
-            <Btn label="查看项目文件" icon="folder" size={18} compact run={openFiles} disabled={unavailable()}/>
+            {(narrow() || collapsed()) && <Btn label="查看项目文件" icon="folder" size={18} compact run={openFiles} disabled={unavailable()}/>}
             <Btn label="切换明暗主题" id="theme" icon={dark()?"sun":"moon"} size={18} compact run={toggleTheme}/>
           </View>
         </View>
@@ -378,27 +547,33 @@ export function Workbench(props:{start:Launcher}) {
         {!!view().failed && <Btn label="重试启动" run={()=>choose(view().failed!)}/>}
         {view().active && !state().online && <Text class={"px-6 py-2 "+warning}>正在重连。恢复后请先核对会话和队列，避免重复提交。</Text>}
 
+        {sessions().some(s=>s.id===state().session && s.archived) && <View class={"flex-row items-center px-5 gap-2 "+soft}>
+          <Icon name="archive" size={15}/>
+          <Text class={"flex-1 text-[13px] "+muted}>此会话已归档</Text>
+          <Btn id="restore-current" label="恢复会话" disabled={!canEdit()} run={()=>archive(state().project,state().session,false)}/>
+        </View>}
         {!!notice() && <View class={"flex-row items-center px-5 "+soft}>
           <Text class={"flex-1 text-[13px] "+ink}>{notice()}</Text>
           <Btn compact icon="close" label="关闭提示" run={()=>notice.set("")}/>
         </View>}
         <View class={"flex-1 self-center w-full "+(tight()?"px-4 ":"px-8 ")} style={{maxWidth:tight()?736:768}}>
           {fresh() && <View style={{flexGrow:.86,flexBasis:20}}/>}
-          {fresh() && <View class="items-center">
-            <Mascot small={short()}/>
-            <Text testID="greeting" class={"text-center font-semibold "+ink} style={{fontFamily:font,letterSpacing:-.7,
-              fontSize:short()?24:29,lineHeight:short()?34:41,marginTop:short()?8:14,marginBottom:short()?16:29}}>今天想写点什么？</Text>
+          {fresh() && <View class="items-center gap-1 mb-5">
+            <Text testID="greeting" class={"text-center font-medium "+ink} style={{fontFamily:font,
+              fontSize:short()?22:26,lineHeight:short()?32:38}}>今天想写点什么？</Text>
+            <ProjectPicker/>
           </View>}
           {!fresh() && <View class="flex-1">
             <List testID="history" ref={node=>{list=node}} each={entries()} class="flex-1" initialScrollAtEnd
-              style={{visibility:trace()?"hidden":"visible"}} contentClass="pt-6 pb-[10px]"
+              style={{visibility:trace()?"hidden":"visible"}} contentClass="pt-6 pb-3"
               scrollbar={{mode:"scrolling",vertical:{class:"w-1",thumbClass:"rounded-full bg-zinc-400/60"}}}
               keyExtractor={(_,i)=>String(i)} estimatedItemSize={70}
               maintainVisibleContentPosition={{autoscrollToBottomThreshold:40}}
               onScroll={e=>away.set(e.contentSize.height-e.size.height-e.offset.y>40)}>
-              {(item,index)=><Message row={item()} model={state().model.name} size={chatSize()} plan={!!state().plan}
-                files={openFiles} reply={item().preview && entries()[index()-1]?.role==="助手"?entries()[index()-1].text:undefined}
-                answer={answer} disabled={unavailable()} trace={()=>switchTrace(true)} notify={s=>notice.set(s)}/>}
+              {(item,index)=><Message row={item()} size={chatSize()} plan={!!state().plan}
+                openTools={openTools()} toggleTool={toggleTool}
+                files={openFiles} insert={insertMessage} streaming={state().busy && index()===entries().length-1}
+                answer={answer} disabled={unavailable()} trace={()=>switchTrace(true)}/>}
             </List>
             {!trace() && (away() || !!pending().length && entries().length>6) && <View class={"absolute bottom-2 self-center rounded-xl border shadow-sm "+surface+" "+line}>
               <Btn label={pending().length?"返回审批":"回到底部"} icon="down" run={()=>list?.scrollToEnd()}/>
@@ -413,12 +588,12 @@ export function Workbench(props:{start:Launcher}) {
               }}/>
             </View>}
             <View testID="composer" class={"pt-[15px] px-[13px] pb-3 border rounded-[20px] focus-within:border-[#a3a3a7] "+edge+" "+surface}
-              style={{boxShadow:dark()?"0 9px 30px -8px #00000044, 0 2px 6px #00000022":"0 10px 30px -10px #1c202c16, 0 2px 5px #1c202c08, 0 1px 1px #1c202c03"}}>
+              style={{boxShadow:dark()?"0 9px 30px -8px #00000044, 0 2px 6px #00000022":"0 4px 16px -4px #1c202c14, 0 1px 3px #1c202c09"}}>
               <Input testID="draft" ref={node=>{draftField=node}} disabled={!view().active}
                 accessibilityLabel="输入消息" class={"px-[6px] pb-2 "+ink}
                 style={{fontSize:chatSize(),lineHeight:chatSize()*1.65,fontFamily:font,placeholderColor:dark()?"#9b9ca5":"#787a82",
-                  height:Math.max(fresh()?short()?64:85:short()?38:60,Math.min(short()?76:152,inputHeight()))}}
-                placeholder={state().busy?"输入下一条任务，可排队一条":fresh()?"描述任务，@ 引用文件，/ 查看命令":"继续描述你的想法…"}
+                  height:Math.max(short()?38:fresh()?59:42,Math.min(short()?76:152,inputHeight()))}}
+                placeholder={state().busy?"输入下一条任务，可排队一条":fresh()?"描述任务，@ 引用文件，/ 查看命令":"继续提问，@ 引用文件，/ 查看命令"}
                 value={draft()} multiline submitBehavior={ctrlEnter()?"newline":"submit"}
                 onContentSizeChange={e=>inputHeight.set(Math.ceil(e.size.height))}
                 onCompositionChange={e=>{
@@ -429,11 +604,10 @@ export function Workbench(props:{start:Launcher}) {
                 onSubmit={()=>{if (Date.now()-compositionEnd>40) void submit()}}/>
               <View class="flex-row h-[34px] gap-[3px] items-center">
                 <Btn icon="plus" size={21} label="引用项目文件" compact run={openFiles} disabled={unavailable()}/>
-                <View class={"h-[14px] border-l mx-[3px] "+line}/>
                 {state().yolo!=null && <Btn icon={state().plan?"book":"shield"} size={16} label={mode()} arrow
                   disabled={fixed()} run={()=>permissions.set(!permissions())}/>}
                 <View class="flex-1 min-w-0 items-end">
-                  <Btn label={state().model.name || "设置模型"} tip="模型设置" disabled={fixed()} icon="box" size={16} arrow run={openSettings}/>
+                  <Btn label={state().model.name || "设置模型"} tip="模型设置" disabled={fixed()} arrow run={openSettings}/>
                 </View>
                 {state().busy && <Btn id="stop" label="停止" icon="stop" compact primary extra="h-[34px] w-[34px] rounded-full" disabled={unavailable()} run={()=>void stopTask()}/>}
                 {(!state().busy || !!draft()) && <Button testID="send" accessibilityLabel={state().busy?"排队":"发送"} disabled={!allowed()}
@@ -477,11 +651,10 @@ export function Workbench(props:{start:Launcher}) {
           </View>
           </View>}
           {fresh() && <View class="items-center pb-[5px]">
-            <View class="flex-row gap-[10px] justify-center mt-[19px] flex-wrap">
-              {quick.map(([icon,tone,label,q])=><Btn label={label} icon={icon} tone={tone} size={16} tip={q} text={"text-[13px] "+ink}
-                extra={"w-[105px] h-9 rounded-full border "+line} run={()=>preset(q)}/>)}
+            <View class="flex-row gap-2 justify-center mt-3 flex-wrap">
+              {quick.map(([icon,label,q])=><Btn label={label} icon={icon} size={15} tip={q} run={()=>preset(q)}/>)}
             </View>
-            {!!recent() && <View class={short()?"mt-[14px]":"mt-[38px]"}>
+            {!!recent() && <View class={short()?"mt-2":"mt-5"}>
               <Button testID="continue" accessibilityLabel={"继续上次任务 "+recent()!.title} disabled={fixed()}
                 tooltip={<Tooltip class="bg-zinc-800 rounded-lg px-3 py-1 max-w-96"><Text class="text-xs text-white">{recent()!.title}</Text></Tooltip>}
                 class={"h-[34px] px-[10px] flex-row items-center gap-[10px] rounded-lg disabled:opacity-50 "+hover}
@@ -489,17 +662,17 @@ export function Workbench(props:{start:Launcher}) {
                 <Icon name="history" size={15}/>
                 <Text class={"text-[12.5px] "+hint}>继续上次任务</Text>
                 <Text style={{fontFamily:font,numberOfLines:1}} class="shrink text-[13px] text-[#424348] dark:text-[#dcdce0]">{recent()!.title}</Text>
-                {!!recent()!.mtime && <Text class={"rounded-md min-w-[48px] text-center px-[7px] py-[2px] text-[11.5px] "+soft+" "+muted}>{sessionDate(recent()!.mtime!)}</Text>}
+                {!!recent()!.mtime && <Text class={"text-[11.5px] "+hint}>{sessionDate(recent()!.mtime!)}</Text>}
                 <Icon name="next" size={14}/>
               </Button>
             </View>}
           </View>}
           {fresh() && <View style={{flexGrow:1.14,flexBasis:20}}/>}
         </View>
-        <View testID="footer" class={"flex-row items-center justify-between px-[23px] "+(short()?"h-[30px]":"h-[38px]")}>
+        <View testID="footer" class={"flex-row items-center justify-between self-center w-full "+(fresh()?"px-[23px] ":tight()?"px-4 ":"px-8 ")+(short()?"h-[30px]":"h-[38px]")} style={{maxWidth:fresh()?undefined:tight()?736:768}}>
           <View class="shrink min-w-0">
-            <Btn icon="folder" size={14} label={activeProject() || "打开项目"} tip={state().project || "选择项目目录"}
-              text={"text-xs "+hint} disabled={fixed()} run={()=>state().project?openFiles():void act({kind:"pick"})}/>
+            {!fresh() && <Btn icon="folder" size={14} label={activeProject() || "打开项目"} tip={state().project || "选择项目目录"}
+              text={"text-xs "+hint} disabled={fixed()} run={()=>state().project?openFiles():void act({kind:"pick"})}/>}
           </View>
           <Btn id="info" icon="info" size={14} label={status()} text={"text-xs "+(state().busy || !state().ready?warning:hint)}
             run={()=>!state().project && !fixed()?void act({kind:"pick"}):!state().ready && !fixed()?openSettings():diagnostics.set(!diagnostics())}/>
@@ -509,11 +682,18 @@ export function Workbench(props:{start:Launcher}) {
         <View class={"rounded-[19px] border px-[22px] pt-[19px] pb-[21px] w-full "+line+" "+surface}
           style={{maxWidth:settings()||files()?Math.min(width()-40,620):460,maxHeight:height()*.86,boxShadow:"0 14px 48px -9px #0e152126, 0 2px 10px #0e15210c"}}>
           <View class="flex-row items-center mb-[14px]">
-            <Text class={"flex-1 font-semibold text-[17px] "+ink}>{files()?"项目文件":settings()?"模型设置":"设置"}</Text>
+            <Text class={"flex-1 font-semibold text-[17px] "+ink}>{editing()?"重命名会话":files()?"项目文件":settings()?"模型设置":"设置"}</Text>
             <Btn icon="close" compact label="关闭" run={escape}/>
           </View>
           {!!view().error && <Text class="text-red-700 dark:text-red-300 py-2">{view().error}</Text>}
-          {files()?<Scroll class="shrink">
+          {editing()?<View class="gap-4">
+            <Input testID="thread-title" accessibilityLabel="会话标题" autoFocus selectTextOnFocus maxLength={100}
+              class={field} value={title()} onChange={e=>title.set(e.value)} onSubmit={()=>void saveTitle()}/>
+            <View class="flex-row gap-2 justify-end">
+              <Btn label="取消" extra="px-4" run={escape}/>
+              <Btn label="保存" primary extra="px-4" disabled={!title().trim() || !canEdit()} run={()=>void saveTitle()}/>
+            </View>
+          </View>:files()?<Scroll class="shrink">
             <View class="gap-2">
               <Text class={"text-[13px] "+muted}>列出 Git 变更。其他文件可在消息中输入 @相对路径，请模型调用 read 读取。</Text>
               {!state().tools.includes("read") && <Text class={warning}>后端未提供 read 工具，无法读取文件。</Text>}

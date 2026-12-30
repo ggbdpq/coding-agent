@@ -41,6 +41,7 @@ kernel  ←  core  ←  providers / plugins/*  ←  shell  ←  cmd/gcode
 - `cmd/gcode` 区分交互、exec 与 web。桌面以空工作区启动，再从 Go 自己的数据目录恢复。首次启动未填写任何模型字段时，`ready=false` 引导设置，部分缺失及损坏配置仍报告错误。Windows 上活动密钥和档案密钥通过当前用户 DPAPI 保护。详见[第三阶段复验](PHASE3-checks.md)。
 - `web.go` 检查回环 Host、Origin、随机路径令牌和 1 MiB 请求上限。订阅与 hello 快照共用锁。慢客户端断开后从完整快照重建。桌面通过 HTTP 操作，不能直接读会话文件。
 - `web_turn.go` 在返回受理前占用轮次，模型和工具在锁外运行。审批按请求 ID 等待。排队凭证绑定 sessionId、turnId 和输入 ID。最终快照解除 busy。预留切换和启动定时任务在同一把锁内检查。
+- 桌面模式下，非活动项目通过 `projects[].sessions` 提供摘要。侧栏用 `workspace` + `id` 调用 `session/rename`、`session/pin`（`pinned: false` 为取消固定）或 `session/archive`（`archived: false` 为恢复）。标题、固定和归档标记分别保存在数据目录的 `sessions/titles.json`、`sessions/pinned.json`、`sessions/archived.json`，不切换活动会话或改写会话日志。启动和切换项目时，自动续接跳过已归档会话。
 - `web_history.go` 保存模型消息、治理快照和活动流。按项目和会话检索，恢复时先原子发布新文件。审批和授权只在内存中有效。工作区切换后重新装配系统提示和文件变更日志。
 - `internal/mcp` 提供外部工具连接，自动化和工作树管理在 shell 层。网络协议、工具执行和权限检查都在 Go 进程内完成。外部命令另需对应可执行文件。
 

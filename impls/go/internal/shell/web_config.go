@@ -386,12 +386,16 @@ func (s *webServer) snapshot() map[string]any {
 	current := s.current()
 	sessions, projects, archived, pending := []any{}, []any{}, []any{}, []any{}
 	counts := map[string]int{}
+	previews := map[string][]map[string]any{}
 	for _, h := range s.histories() {
 		if h.label != "" {
 			counts[h.cwd]++
+			if c.Desktop && h.cwd != c.Workspace {
+				previews[h.cwd] = append(previews[h.cwd], s.sessionSummary(h, true))
+			}
 		}
 		if h.cwd == c.Workspace && h.cwd != "" && (h == current || h.label != "") {
-			sessions = append(sessions, h.summary())
+			sessions = append(sessions, s.sessionSummary(h, false))
 		}
 	}
 	old := webStrings(s.config["archivedProjects"])
@@ -401,10 +405,15 @@ func (s *webServer) snapshot() map[string]any {
 			continue
 		}
 		seen[path] = true
-		project := map[string]any{"name": filepath.Base(path), "path": path, "available": webDirectory(path) != "", "sessionCount": counts[path]}
+		available := webDirectory(path) != ""
+		project := map[string]any{"name": filepath.Base(path), "path": path, "available": available, "sessionCount": counts[path]}
 		if path != c.Workspace && slices.Contains(old, path) {
 			archived = append(archived, project)
 		} else {
+			if c.Desktop && path != c.Workspace && available {
+				// 与当前 sessions 一致，空项目也返回数组而非 null。
+				project["sessions"] = append([]map[string]any{}, previews[path]...)
+			}
 			projects = append(projects, project)
 		}
 	}
@@ -438,11 +447,26 @@ func (s *webServer) snapshot() map[string]any {
 		"config":           map[string]any{"baseUrl": c.BaseURL, "model": c.Model, "protocol": webProtocol(c.Protocol), "contextLimit": c.ContextLimit, "workspace": c.Workspace, "hasApiKey": c.APIKey != "", "approval": c.Approval, "allowWriteDirs": webStrings(c.AllowWriteDirs), "beforeTurn": webText(s.config, "beforeTurn"), "afterTurn": webText(s.config, "afterTurn")},
 		"currentSessionId": s.sessionID, "title": current.title(), "sessions": sessions, "messages": messages, "activity": activity, "status": s.status, "busy": s.busy,
 		"queued": s.queued, "queueOwner": s.owner, "yolo": s.yolo, "planMode": s.plan, "pending": pending, "usage": current.usage(), "turnId": s.turnID, "seq": s.seq})
+	s.addStateErrors(state)
+
+	return state
+}
+
+func (s *webServer) addStateErrors(state map[string]any) {
+	c := s.app.Config
 	if c.ConfigError != "" {
 		state["configError"] = c.ConfigError
 	}
+
+	if c.Desktop && s.pinnedSessions.ids == nil {
+		state["pinError"] = true
+	}
+
+	if c.Desktop && s.archivedSessions.ids == nil {
+		state["archiveError"] = true
+	}
+
 	if s.storageError != "" {
 		state["storageError"] = s.storageError
 	}
-	return state
 }

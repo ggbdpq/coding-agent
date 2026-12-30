@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gcode/internal/core"
 	"gcode/internal/kernel"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,19 +77,8 @@ func (s *webServer) manage(path string, b map[string]any) (int, any) {
 		} else if err := s.activate(h); err != nil {
 			return webError(500, "恢复会话失败")
 		}
-	case "session/rename":
-		title := webText(b, "title")
-		h := s.history[cwd+"\x00"+id]
-		if h == nil || h.cwd != cwd || strings.TrimSpace(title) == "" || stringLength(title) > 100 {
-			return webError(400, "无效的会话或标题")
-		}
-		names := s.titles()
-		names[cwd+"\x00"+id] = strings.TrimSpace(title)
-		data, err := json.Marshal(names)
-		if err != nil || webWrite(filepath.Join(s.app.Config.GocodeDir, "sessions", "titles.json"), data) != nil {
-			return webError(500, "会话标题保存失败")
-		}
-		h.custom = strings.TrimSpace(title)
+	case "session/rename", "session/archive", "session/pin":
+		return s.editSession(path, id, b)
 	case "yolo":
 		v, ok := b["value"].(bool)
 		if !ok {
@@ -99,6 +89,93 @@ func (s *webServer) manage(path string, b map[string]any) (int, any) {
 	case "command":
 		return s.command(webText(b, "line"))
 	}
+
+	return s.changed()
+}
+
+func (s *webServer) editSession(path, id string, b map[string]any) (int, any) {
+	h := s.sessionForEdit(b, id)
+	if h == nil {
+		return webError(400, "项目不可用或该项目中没有这个会话")
+	}
+
+	key := h.cwd + "\x00" + h.id
+
+	switch path {
+	case "session/pin":
+		return s.setSessionFlag(&s.pinnedSessions, key, b)
+	case "session/archive":
+		return s.setSessionFlag(&s.archivedSessions, key, b)
+	}
+
+	title := webText(b, sessionTitleField)
+	if strings.TrimSpace(title) == "" || stringLength(title) > 100 {
+		return webError(400, "无效的会话或标题")
+	}
+
+	names := s.titles()
+	names[key] = strings.TrimSpace(title)
+
+	data, err := json.Marshal(names)
+	if err != nil || webWrite(filepath.Join(s.app.Config.GocodeDir, "sessions", "titles.json"), data) != nil {
+		return webError(500, "会话标题保存失败")
+	}
+
+	h.custom = strings.TrimSpace(title)
+
+	return s.changed()
+}
+
+// 元数据操作只允许当前项目或侧栏有摘要的项目，不借用 select 激活它。
+func (s *webServer) sessionForEdit(b map[string]any, id string) *webHistory {
+	cwd := s.app.Config.Workspace
+	target := cwd
+
+	if _, ok := b["workspace"]; ok {
+		target = webText(b, "workspace")
+	}
+
+	if target != cwd && (!s.app.Config.Desktop || !slices.Contains(webStrings(s.config["projects"]), target) ||
+		slices.Contains(webStrings(s.config["archivedProjects"]), target) || webDirectory(target) == "") {
+		return nil
+	}
+
+	h := s.history[target+"\x00"+id]
+	if id == "" || h == nil || h.cwd != target || (h.label == "" && h != s.current()) {
+		return nil
+	}
+
+	return h
+}
+
+func (s *webServer) setSessionFlag(flag *sessionFlag, key string, b map[string]any) (int, any) {
+	if !s.app.Config.Desktop {
+		return webError(404, "未知会话操作")
+	}
+
+	enabled, ok := b[flag.field].(bool)
+	if !ok {
+		return webError(400, "会话标记须为布尔值")
+	}
+
+	if flag.ids == nil {
+		return webError(500, "会话标记索引不可用")
+	}
+
+	next := maps.Clone(flag.ids)
+	if enabled {
+		next[key] = true
+	} else {
+		delete(next, key)
+	}
+
+	data, err := json.Marshal(next)
+	if err != nil || webWrite(flag.file, data) != nil {
+		return webError(500, "会话标记保存失败")
+	}
+
+	flag.ids = next
+
 	return s.changed()
 }
 

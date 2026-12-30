@@ -1,23 +1,47 @@
 import { mount } from "nsh";
 import { Workbench } from "../Workbench";
-import { initial, type Publish, type RuntimeClient } from "../runtime";
+import { initial, type Publish, type State, type RuntimeClient } from "../runtime";
 
 function fake(publish:Publish):RuntimeClient {
+  const projectA=[{id:"one",title:"任务清单"},{id:"two",title:"单元测试"}];
+  const projectB=[{id:"one",title:"整理组件",mtime:Date.now()}];
   const state = {...initial(), session:"one",ready:true,online:true,project:"项目 A",
-    projects:[{name:"项目 A",path:"项目 A",available:true}],
-    sessions:[{id:"one",title:"任务清单"},{id:"two",title:"单元测试"}],
+    projects:[{name:"项目 A",path:"项目 A",available:true,sessions:projectA},
+      {name:"项目 B",path:"项目 B",available:true,sessions:projectB},
+      {name:"空项目",path:"空项目",available:true,sessions:[]},{name:"离线",path:"离线",available:false}],
+    sessions:projectA,
     plan:false,commands:[{name:"plan",description:"规划"}],tools:["read","bash"],yolo:false,profiles:[{id:"dev",name:"本地配置",model:"loopback",hasApiKey:true}],
     title:"任务清单",
     rows:Array.from({length:1000},(_,i)=>({role:"你" as const,text:"历史 "+i}))};
-  publish(state);
+  let current:State=state;
+  function show(next:State) { current=next; publish(next); }
+  show(state);
   let tick:ReturnType<typeof setInterval>;
   return {
     async reserve(){},
     async act(a) {
       if (a.kind==="command" && a.line==="/plan") publish({...state,plan:true});
       if (a.kind==="changes") publish({...state,changes:{files:[{path:"demo.ts",deleted:false,revertable:true}]}});
-      if (a.kind==="new") publish({...state,session:"fresh",title:"新会话",rows:[]});
-      if (a.kind==="select") publish(state);
+      if (a.kind==="project" || a.kind==="select") {
+        const project=a.kind==="project"?a.path:a.workspace||current.project;
+        if (project==="项目 A") return show(state);
+        const empty=project==="空项目";
+        show({...state,project,session:"one",title:empty?"新会话":"整理组件",
+          sessions:empty?[]:projectB,
+          rows:empty?[]:[{role:"你",text:"整理按钮"},
+            {role:"工具",text:"read",detail:"Button.tsx",output:"按钮样式"},
+            {role:"助手",text:"已整理\n保留焦点"}]});
+      }
+      if (a.kind==="rename" || a.kind==="archive" || a.kind==="pin") {
+        const path=a.workspace??current.project;
+        const update=(items:State["sessions"])=>items.map(s=>s.id!==a.id?s:
+          a.kind==="rename"?{...s,title:a.title}:a.kind==="pin"?{...s,pinned:a.pinned}:{...s,archived:a.archived});
+        show({...current,title:a.kind==="rename" && path===current.project && a.id===current.session?a.title:current.title,
+          sessions:path===current.project?update(current.sessions):current.sessions,
+          projects:current.projects.map(p=>p.path===path && p.sessions?{...p,sessions:update(p.sessions)}:p),
+          rows:[...current.rows]});
+      }
+      if (a.kind==="new") show({...current,session:"fresh",title:"新会话",rows:[]});
       if (a.kind==="answer") publish({...state,rows:[{role:"记录",text:"决策 "+a.choice}]});
       if (a.kind==="profile" && a.id==="dev") publish({...state,model:{...state.model,name:"loopback"}});
       if (a.kind==="yolo") publish({...state,yolo:a.value});

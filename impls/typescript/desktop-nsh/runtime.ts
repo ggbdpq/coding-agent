@@ -9,21 +9,25 @@ export type Action =
   | { kind: "model"; model: Model; key: string }
   | { kind: "profile"; id: string }
   | { kind: "yolo"; value: boolean }
-  | { kind: "select" | "cancel"; id: string }
-  | { kind: "rename"; id: string; title: string }
+  | { kind: "select"; id: string; workspace?: string }
+  | { kind: "cancel"; id: string }
+  | { kind: "rename"; id: string; title: string; workspace?: string }
+  | { kind: "pin"; id: string; workspace: string; pinned: boolean }
+  | { kind: "archive"; id: string; workspace: string; archived: boolean }
   | { kind: "answer"; id: string; choice: "allow" | "deny" | "always" | "scoped" }
   | { kind: "send" | "queue"; text: string };
 
 export type Row = { role: "你" | "助手" | "工具" | "记录"; text: string; call?: string; output?: string; detail?: string; ms?: number };
 export type Change = {path:string; diff?:string; revertable:boolean; deleted:boolean};
+type SessionSummary = {id:string; title:string; mtime?:number; label?:string; pinned?:boolean; archived?:boolean};
 export type State = {
   plan?: boolean;
   commands: {name:string; description:string}[];
   tools: string[];
   changes?: {files:Change[]; error?:string; truncated?:boolean};
   online: boolean; busy: boolean; ready: boolean; warning: string; status: string;
-  project: string; projects: {path:string; name:string; available:boolean}[];
-  session: string; sessions: {id:string; title:string; mtime?:number; label?:string}[]; title: string;
+  project: string; projects: {path:string; name:string; available:boolean; sessions?:SessionSummary[]; sessionCount?:number}[];
+  session: string; sessions: SessionSummary[]; title: string;
   model: Model; hasKey: boolean; input: number; output: number;
   profiles: {id:string; name:string; model:string; hasApiKey:boolean}[];
   profile?: string; yolo?: boolean;
