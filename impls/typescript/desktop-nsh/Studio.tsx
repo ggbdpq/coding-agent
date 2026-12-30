@@ -22,6 +22,7 @@ const color=(tone:Tone)=>colors[tone][dark()?1:0];
 
 // 原型 24 × 24 线性图标，按原始 viewBox 缩放。
 const paths={
+  keyboard:"M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8",
   panel:"M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M9 4v16",
   plus:"M5 12h14M12 5v14",
   down:"m6 9 6 6 6-6",
@@ -113,4 +114,23 @@ export function Btn(p:Props) {
     {p.endIcon && <Icon name={p.endIcon} size={p.size}/>}
     {p.hint && <Text class={"ml-auto text-[11px] "+hint}>{p.hint}</Text>}
   </Button>;
+}
+
+// 缩略图只使用示意线条，避免把真实会话或模型信息带进预览。
+export function ThemePreview(p:{scheme:"light"|"dark"|"system"}) {
+  const night=p.scheme==="dark", rail=p.scheme!=="light";
+  return <View class={"flex-row h-[82px] rounded-[9px] overflow-hidden border "+edge+(night?" bg-[#222327]":" bg-white")}>
+    <View class={"w-[29%] p-[6px] gap-[5px] "+(rail?"bg-[#323339]":"bg-[#f3f3f5]")}>
+      <View class={"h-[6px] rounded-sm "+(rail?"bg-[#62636b]":"bg-[#dcdde1]")}/>
+      {[1,2,3].map(i=><View class={"h-[3px] rounded-full "+(rail?"bg-[#505158]":"bg-[#dcdde1]")} style={{width:i===2?"65%":"86%"}}/>)}
+    </View>
+    <View class="flex-1 py-[10px] px-[10px] gap-1">
+      <View class={"w-[50%] self-end h-[11px] rounded-md "+(night?"bg-[#48494f]":"bg-[#e9e9ec]")}/>
+      <View class={"mt-1 w-[85%] h-[3px] rounded-full "+(night?"bg-[#878890]":"bg-[#babcc3]")}/>
+      <View class={"w-[61%] h-[3px] rounded-full "+(night?"bg-[#616269]":"bg-[#d7d8dc]")}/>
+      <View class={"mt-auto border rounded-[6px] h-[15px] p-[3px] items-end "+(night?"border-[#56575c]":"border-[#dedfe2]")}>
+        <View class={"w-[7px] h-[7px] rounded-full "+(night?"bg-white":"bg-[#28292c]")}/>
+      </View>
+    </View>
+  </View>;
 }

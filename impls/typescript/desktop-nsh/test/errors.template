@@ -3,7 +3,7 @@ import { open, expect, test } from "nsh/test";
 test("Go 程序缺失，重新握手 TypeScript 并保留选择",async()=>{
   const app = await open("./Dev.tsx",{network:"live",width:1100,height:780});
   await app.waitFor("id:backend-TypeScript",{timeout:18000});
-  await app.press("id:engine");
+  await app.press("id:open-settings");
   await app.press("id:choose-Go");
   await app.waitUntil(()=>app.texts().some(t=>t.startsWith("Go · ")),{timeout:18000});
   await app.waitFor("id:backend-TypeScript",{timeout:18000});

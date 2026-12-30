@@ -4,8 +4,8 @@ import { conversation } from "./contract";
 test("同一窗口切换三轮，双端独立配置、审批、排队、停止和历史", async()=>{
   const app = await open("./Dev.tsx",{network:"live",width:1100,height:780});
   async function choose(backend:string) {
-    await app.waitUntil(()=>app.enabled("id:engine"));
-    await app.press("id:engine");
+    await app.waitUntil(()=>app.enabled("id:open-settings"));
+    await app.press("id:open-settings");
     await app.waitUntil(()=>app.enabled("id:choose-"+backend));
     await app.press("id:choose-"+backend);
     await app.waitFor("id:backend-"+backend,{timeout:18000});
@@ -42,7 +42,7 @@ test("同一窗口切换三轮，双端独立配置、审批、排队、停止�
     await app.press("id:send");
     await app.waitFor("text:取消排队");
     const other=backend==="Go"?"TypeScript":"Go";
-    await app.press("id:engine");
+    await app.press("id:open-settings");
     expect(app.enabled("id:choose-"+other)).toBe(false);
     await app.waitFor("text:返回任务");
     expect(app.shows("id:backend-"+backend)).toBe(true);
