@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, Path2D, Text, View } from "nsh";
+import { Canvas, colorScheme, keymap, platform, Path2D, Text, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 
 export const ink="text-[#242427] dark:text-[#f3f3f4]";
@@ -10,8 +10,12 @@ export const selected="bg-[#eaeaec] dark:bg-[#35363b]";
 export const line="border-[#e8e8eb] dark:border-[#313237]";
 export const edge="border-[#dcdcde] dark:border-[#414249]";
 export const hover="hover:bg-[#efeff0] dark:hover:bg-[#2d2e32] focus-visible:ring-2 focus-visible:ring-blue-500";
-export const font="Segoe UI, Microsoft YaHei UI, Microsoft YaHei";
-export const mono="Cascadia Code, Consolas, monospace";
+export const os=platform.os;
+export const mac=os==="macos";
+// Mac 和 Linux 交给系统按语言回退，避免把 Windows 字体带入其他宿主。
+export const font=os==="windows"?"Segoe UI, Microsoft YaHei UI, Microsoft YaHei":undefined;
+export const mono=mac?"Menlo":os==="linux"?"monospace":"Cascadia Code, Consolas, monospace";
+export const shortcut=(key:string)=>keymap.label(key);
 export const dark=()=>colorScheme()==="dark";
 const colors={
   dim:["#66676f","#b3b4bc"], ink:["#242427","#f3f3f4"], inverse:["#ffffff","#1a1b1d"],
@@ -22,6 +26,7 @@ const color=(tone:Tone)=>colors[tone][dark()?1:0];
 
 // 原型 24 × 24 线性图标，按原始 viewBox 缩放。
 const paths={
+  usage:"M4 3v17h17M9 15V9m5 6V5m5 10v-4",
   keyboard:"M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M8 15h8",
   panel:"M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M9 4v16",
   plus:"M5 12h14M12 5v14",

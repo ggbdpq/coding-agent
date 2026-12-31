@@ -1,6 +1,6 @@
 import { computed, signal, Scroll, Text, View, type ViewRef } from "nsh";
 import { Button, Tooltip, TextView } from "nsh/base";
-import { Btn, Icon, edge, font, hint, hover, ink, line, mono, muted, soft, surface } from "./Studio";
+import { Btn, Icon, edge, font, hint, hover, ink, line, mono, muted, shortcut, soft, surface } from "./Studio";
 import type { Prompt, Row, State } from "./runtime";
 
 export type Entry=Row & {preview?:string; request?:Prompt; reads?:Row[]; source?:number; explanation?:string; turn?:number};
@@ -160,7 +160,7 @@ export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Pr
       </View>}
     </View>
     <View class="mt-[9px] flex-row items-center gap-[5px]">
-      {open() && <Btn label="选中差异" tip="选中预览后按 Ctrl+C 复制" icon="select" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={()=>code?.selectAll()}/>}
+      {open() && <Btn label="选中差异" tip={"选中预览后按 "+shortcut("mod+c")+" 复制"} icon="select" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={()=>code?.selectAll()}/>}
       <View class="flex-1"/>
       <Btn label="查看轨迹" icon="route" size={15} extra="px-[7px] gap-[5px]" text={"text-xs "+muted} run={p.trace}/>
     </View>
@@ -169,13 +169,13 @@ export function Patch(p:{row:Entry; disabled:boolean; plan:boolean; answer:(r:Pr
 
 type MessageProps=Parameters<typeof Patch>[0] & {
   size:number; insert:(text:string)=>void; streaming:boolean;
-  openTools:ReadonlySet<number>; toggleTool:(source:number)=>void;
+  toolOpen:boolean; toggleTool:(source:number)=>void;
 };
 
 function MessageActions(p:{row:Entry; select:()=>void; insert:(text:string)=>void}) {
   const user=computed(()=>p.row.role==="你");
   return <View class="flex-row gap-px items-center">
-    <Btn id={user()?"select-message":"select-answer"} label="选中全文 · Ctrl+C 复制"
+    <Btn id={user()?"select-message":"select-answer"} label={"选中全文 · "+shortcut("mod+c")+" 复制"}
       icon="select" size={16} compact extra="w-7 h-7" run={p.select}/>
     {user()?<Btn id="reuse-message" label="放回输入框编辑" icon="edit" size={15} compact extra="w-7 h-7"
         run={()=>p.insert(p.row.text)}/>:
@@ -202,7 +202,7 @@ export function Message(p:MessageProps) {
   return <View>
     {p.row.preview!=null ? <Patch {...p}/> :
       p.row.role==="你" ? <Question {...p}/> :
-      p.row.role==="工具" ? <Tool row={p.row} open={p.openTools.has(p.row.source!)} toggle={()=>p.toggleTool(p.row.source!)}/> :
+      p.row.role==="工具" ? <Tool row={p.row} open={p.toolOpen} toggle={()=>p.toggleTool(p.row.source!)}/> :
       p.row.role==="记录" ? <View selectable><Text class={"py-1 text-sm "+muted}>{p.row.text}</Text></View> :
       <View class="pb-3">
         <TextView ref={v=>{answer=v.node}} selectable markdown={p.row.text} class={ink}

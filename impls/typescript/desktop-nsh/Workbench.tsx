@@ -1,21 +1,15 @@
-import { cleanup, computed, effect, keymap, List, Scroll, setColorScheme, signal, Storage, Text, View, type InputRef, type ListRef } from "nsh";
-import { Button, Dialog, Input, Menu, MenuItem, Select, Switch, Tooltip } from "nsh/base";
-import { Application, Window } from "nsh/desktop";
+import { cleanup, computed, effect, keymap, List, Scroll, setColorScheme, signal, Storage, Text, View, type InputRef, type ListRef, type ScrollRef } from "nsh";
+import { Button, Dialog, Input, Menu, MenuItem, Select, Tooltip } from "nsh/base";
+import { Application, titleBar, Window } from "nsh/desktop";
 import type { Backend, Launcher, Prompt, State } from "./runtime";
 import { controller, empty } from "./switch";
-import { Brand, Btn, Icon, ThemePreview, dark, edge, font, hint, hover, ink, line, muted, selected, soft, surface } from "./Studio";
+import { Brand, Btn, Icon, ThemePreview, dark, edge, font, hint, hover, ink, line, mac, muted, os, selected, shortcut, soft, surface } from "./Studio";
 import { conversation, Message, Trace, trajectory } from "./Conversation";
+import { appearance, defaults, field, groups, quick, readPreferences, selectItem, selectPopup,
+  Filter, Personal, Projects, Sessions, SettingRow, PreferenceRows, findSettings, Tools, Usage, type Page } from "./Settings";
 
-const field="h-10 rounded-lg px-3 focus:ring-2 border "+edge+" "+ink+" "+surface;
 const warning="text-amber-800 dark:text-amber-300";
-const selectPopup="rounded-lg border p-1 shadow-md "+surface+" "+edge;
-const selectItem="rounded-md py-2 px-3 text-[13px] focus:bg-zinc-100 dark:focus:bg-zinc-700 "+ink;
-const quick=[
-  ["code","审查代码","审查最近的代码改动，按风险排序，先不要修改文件。"],
-  ["bug","排查问题","帮我定位最近一次失败的原因，给出最小修复方案。"],
-  ["flask","补充测试","补一条覆盖边界情况的回归测试，先让我确认差异。"],
-  ["book","理解项目","梳理项目入口、关键模块和一次请求的执行路径。"],
-] as const;
+const prefKey="workbench.preferences.v1";
 
 function sessionDate(ms:number) {
   const now=new Date(), then=new Date(ms);
@@ -25,48 +19,6 @@ function sessionDate(ms:number) {
   if (age===1) return "昨天";
   if (age>1 && age<7) return "周"+"日一二三四五六"[then.getDay()];
   return (then.getMonth()+1)+"/"+then.getDate();
-}
-
-const pages=[
-  ["通用","settings"],["外观","sun"],["模型设置","box"],["快捷键","keyboard"],
-] as const;
-type Page=typeof pages[number][0];
-type Theme="system"|"light"|"dark";
-const prefKey="workbench.preferences.v1";
-const defaults={theme:"system" as Theme,size:15,ctrlEnter:false,wide:false,dates:true,quick:true,recent:true};
-
-function readPreferences(raw:string|null) {
-  if (!raw) return defaults;
-  try {
-    const data=JSON.parse(raw);
-    const value={...defaults};
-    if (data.theme==="light" || data.theme==="dark") value.theme=data.theme;
-    if ([14,15,16,17].includes(data.size)) value.size=data.size;
-    for (const k of ["ctrlEnter","wide","dates","quick","recent"] as const)
-      if (typeof data[k]==="boolean") value[k]=data[k];
-    return value;
-  } catch { return defaults; }
-}
-
-function SettingRow(p:{title:string; detail?:string; compact?:boolean; children:ReturnType<typeof View>}) {
-  return <View class={"flex-row items-center gap-4 border-t "+(p.detail?p.compact?"min-h-[72px] py-3 ":"min-h-[85px] py-4 ":"min-h-[54px] py-2 ")+line}>
-    <View class="flex-1 min-w-0 gap-1">
-      <Text class={"text-sm font-medium "+ink}>{p.title}</Text>
-      {p.detail && <Text class={"text-[13px] "+muted} style={{numberOfLines:2}}>{p.detail}</Text>}
-    </View>
-    {p.children}
-  </View>;
-}
-
-function SettingSelect(p:{label:string; values:string[]; value:string; width:number; choose:(value:string)=>void}) {
-  return <Select accessibilityLabel={p.label} items={p.values.map(value=>({value,title:value}))} value={p.value}
-    popupClass={selectPopup}
-    itemClass={selectItem}
-    trigger={<View class={"h-8 pl-[10px] pr-1 border rounded-lg flex-row items-center "+edge+" "+hover} style={{width:p.width}}>
-      <Text class={"flex-1 text-[13px] "+ink}>{p.value}</Text>
-      <Icon name="down" size={15}/>
-    </View>}
-    onChange={e=>{if(e.value) p.choose(e.value)}}/>;
 }
 
 export function Workbench(props:{start:Launcher}) {
@@ -88,7 +40,13 @@ export function Workbench(props:{start:Launcher}) {
   const prefs=signal(defaults);
   const chatWidth=computed(()=>prefs().wide?1008:768);
   const tight=computed(()=>width()<=680);
-  const rail=computed(()=>narrow()?250:Math.max(222,Math.min(258,Math.round(width()*.21))));
+  const linux=os==="linux";
+  const rail=computed(()=>{
+    if (narrow()) return linux?272:250;
+    return Math.max(linux?248:222,Math.min(linux?280:258,Math.round(width()*.21)));
+  });
+  // 原生红绿灯留在标题栏；抽屉和收起后的工具栏也必须避开它们。
+  const controls=computed(()=>mac?(titleBar().left || 80):0);
   const tabSeen=signal(false);
   let draftField:InputRef | undefined, searchField:InputRef | undefined;
   let list:ListRef | undefined, composing = false, compositionEnd = -Infinity;
@@ -97,14 +55,15 @@ export function Workbench(props:{start:Launcher}) {
   const rows = computed(()=>state().rows);
 
   const fresh=computed(()=>!rows().length && !state().pending.length && !state().busy);
+  const breadcrumb=computed(()=>!fresh() && !rename() && width()-(sidebar()?rail():0)>=800);
   const entries=computed(()=>conversation(state()));
-  // 列表项会随快照或虚拟滚动重建，展开状态在本次会话内按原始行号保存。
-  const openTools=signal(new Set<number>());
+  // 只记录用户反转过的工具行；切换会话或展开偏好后重新采用默认值。
+  const toolOverrides=signal(new Set<number>());
   function toggleTool(source:number) {
-    const open=new Set(openTools());
+    const open=new Set(toolOverrides());
     if (open.has(source)) open.delete(source);
     else open.add(source);
-    openTools.set(open);
+    toolOverrides.set(open);
   }
   const timeline=computed(()=>tabSeen()?trajectory(entries(),state().marks):[]);
   const pending = computed(()=>state().pending);
@@ -128,7 +87,7 @@ export function Workbench(props:{start:Launcher}) {
       rename.set(false);
       editing.set(null);
       tabSeen.set(false);
-      openTools.set(new Set());
+      toolOverrides.set(new Set());
       notice.set("");
       if (next.state.project) expanded.set(new Set(expanded()).add(next.state.project));
       files.set(false);
@@ -160,12 +119,14 @@ export function Workbench(props:{start:Launcher}) {
     if (prefs()!==defaults) return;
     const saved=readPreferences(raw);
     prefs.set(saved);
+    collapsed.set(saved.startCollapsed);
     if (raw) setColorScheme(saved.theme);
   },()=>storageError.set(true));
   void Storage.getItem("backend").then(last=>choose(last==="Go"?"Go":"TypeScript"),
     ()=>{ storageError.set(true); choose("TypeScript"); });
   function updatePrefs(patch:Partial<typeof defaults>) {
     const next={...prefs(),...patch};
+    if (next.expandTools!==prefs().expandTools) toolOverrides.set(new Set());
     prefs.set(next);
     if (patch.theme) setColorScheme(next.theme);
     void Storage.setItem(prefKey,JSON.stringify(next)).catch(()=>storageError.set(true));
@@ -197,11 +158,11 @@ export function Workbench(props:{start:Launcher}) {
     draft.set(draft() ? draft()+"\n"+text : text);
     draftField?.focus();
   }
-  function preset(text:string) {
+  function preset(text:string,draftOnly=false) {
     if (composing) return;
     const old=draft();
     draft.set(old?old+"\n"+text:text);
-    if (!old && allowed()) void submit();
+    if (!draftOnly && !old && allowed()) void submit();
     else draftField?.focus();
   }
   function openFiles() {
@@ -230,9 +191,12 @@ export function Workbench(props:{start:Launcher}) {
   }
   const mode=computed(()=>state().plan?"只读规划":state().yolo?"全部免审批":"逐次审批");
   function toggleTheme() { updatePrefs({theme:dark()?"light":"dark"}); }
+  const prefSearch=signal(""), changedOnly=signal(false);
+  function clearFind() { prefSearch.set(""); changedOnly.set(false); }
   function showOptions() { if (!modal()) selectPage("通用"); }
   function openSettings() { selectPage("模型设置"); }
   function selectPage(name:Page) {
+    clearFind();
     if (page()===name) return;
     drawer.set(false);
     permissions.set(false);
@@ -298,6 +262,7 @@ export function Workbench(props:{start:Launcher}) {
   }
 
   function showSidebar(visible:boolean) {
+    if (!visible) closeSearch();
     if (narrow()) drawer.set(visible);
     else collapsed.set(!visible);
   }
@@ -336,7 +301,7 @@ export function Workbench(props:{start:Launcher}) {
   function resume(id:string, path=state().project) {
     const current=path===state().project && id===state().session;
     if (!current && fixed()) return;
-    closeSearch();
+    if (searching()) dismissSearch();
     if (current) return task();
     drawer.set(false);
     void act({kind:"select",id,workspace:path===state().project?undefined:path});
@@ -348,11 +313,21 @@ export function Workbench(props:{start:Launcher}) {
     else open.add(path);
     expanded.set(open);
   }
+  let restoreSidebar=false;
+  function dismissSearch() {
+    if (restoreSidebar) showSidebar(false);
+    else closeSearch();
+    if (!drawer() && !trace()) draftField?.focus();
+  }
   function searchSessions() {
     if (modal()) return;
+    if (!searching()) restoreSidebar=!sidebar();
     showSidebar(true);
     searching.set(true);
-    setTimeout(()=>searchField?.focus(),0);
+    setTimeout(()=>{
+      searchField?.focus();
+      searchField?.setSelection(0,query().length);
+    },0);
   }
   const busyReason=computed(()=>pending().length?"请先处理待审批的操作":state().queued?"任务已排队，请先取消或等待完成":
     state().busy?"任务运行中，请先停止或等待完成":!state().online?"后端离线，正在重连":view().writing?"请求正在处理":"");
@@ -361,10 +336,11 @@ export function Workbench(props:{start:Launcher}) {
     if (confirm()) confirm.set(false);
     else if (editing()) editing.set(null);
     else if (files()) files.set(false);
+    else if (page() && (prefSearch() || changedOnly())) clearFind();
     else if (page()) leaveSettings();
     else if (permissions()) permissions.set(false);
     else if (rename()) rename.set(false);
-    else if (searching()) closeSearch();
+    else if (searching()) dismissSearch();
     else if (diagnostics()) diagnostics.set(false);
     else if (drawer()) drawer.set(false);
     else if (notice()) notice.set("");
@@ -376,20 +352,20 @@ export function Workbench(props:{start:Launcher}) {
     "mod+n":newChat,"mod+j":newChat,"mod+,":showOptions,
     "mod+k":searchSessions,"mod+b":()=>{if(!modal())showSidebar(!sidebar())},
   }));
-  // 多行框默认吞掉 Ctrl+Enter。只有消息输入框允许用它发送，搜索或改名时不提交草稿。
+  // 多行框默认吞掉组合回车。只有消息输入框允许用它发送，搜索或改名时不提交草稿。
   effect(()=>draftFocused()?keymap.bind("mod+enter",()=>{
     if (Date.now()-compositionEnd>40 && !trace()) void submit();
   },{when:"always"}):undefined);
   const status=computed(()=>!view().active?state().status:!state().online?"离线 · 正在重连":
     pending().length?"待审批":state().busy?"运行中":!state().project?"请选择项目":!state().ready?"模型未配置":"已连接");
-  const sideBtn="h-[34px] px-[10px] gap-[9px]";
+  const sideBtn=(linux?"h-9 ":"h-[34px] ")+"px-[10px] gap-[9px]";
   const groupTitle="text-xs font-medium "+muted;
 
   const menuItem="flex-row items-center gap-[10px] px-[10px] h-[34px] rounded-[7px] focus:bg-zinc-100 dark:focus:bg-zinc-700 "+hover;
   function Thread(p:{path:string; project?:string; item:State["sessions"][number]; active:boolean; index:number}) {
     const over=signal(false), focus=signal(false), menu=signal(false);
     const label=p.item.title || "新会话";
-    const height=p.project?"h-11 ":"h-8 ";
+    const height=p.project?"h-11 ":linux?"h-9 ":"h-8 ";
     return <View class={height+"flex-row items-center rounded-lg pr-1 "+(p.active?selected:menu()?soft:hover)}
       onMouseEnter={()=>over.set(true)} onMouseLeave={()=>over.set(false)}
       onFocusIn={()=>focus.set(!over())} onFocusOut={()=>focus.set(false)}>
@@ -428,8 +404,7 @@ export function Workbench(props:{start:Launcher}) {
   function Threads(p:{path:string; items:State["sessions"]; id?:string}) {
     const all=signal(false);
     const active=(id:string)=>p.path===state().project && id===state().session;
-    const limit=6;
-    const visible=computed(()=>!p.id || all()?p.items:p.items.filter((s,i)=>i<limit || active(s.id)));
+    const visible=computed(()=>!p.id || all()?p.items:p.items.filter((s,i)=>i<prefs().limit || active(s.id)));
     return <View testID={p.id} class={p.id?"ml-5 mb-1 gap-px":"gap-px"}>
       {visible().map((s,i)=><Thread path={p.path} item={s} active={active(s.id)} index={i}/>)}
       {p.id && !p.items.length && <Text class={"px-[10px] py-1 text-xs "+hint}>{pinned().some(s=>s.path===p.path)?"暂无其他会话":"暂无会话"}</Text>}
@@ -459,6 +434,11 @@ export function Workbench(props:{start:Launcher}) {
     </View>;
   }
 
+  function managePermissions() {
+    leaveSettings();
+    switchTrace(false);
+    permissions.set(true);
+  }
   function General() {
     const control="h-[34px] border px-3 "+edge;
     return <View>
@@ -486,12 +466,21 @@ export function Workbench(props:{start:Launcher}) {
         <Btn label="选择项目" icon="folder" size={16} extra={control} disabled={fixed()} run={()=>{leaveSettings();void act({kind:"pick"})}}/>
       </SettingRow>
       {state().yolo!=null && <SettingRow compact={short()} title="执行权限" detail={fixed()?"任务结束后可修改":"在对话中调整，下一次发送时生效。"}>
-        <Btn label={mode()} icon="shield" size={16} extra={control} disabled={fixed()} run={()=>{leaveSettings();switchTrace(false);permissions.set(true)}}/>
+        <Btn label={mode()} icon="shield" size={16} extra={control} disabled={fixed()} run={managePermissions}/>
       </SettingRow>}
-      <SettingRow compact={short()} title="发送快捷键" detail="使用 Shift + Enter 换行。">
-        <SettingSelect label="发送快捷键" values={["Enter","Ctrl + Enter"]} value={prefs().ctrlEnter?"Ctrl + Enter":"Enter"} width={132}
-          choose={v=>updatePrefs({ctrlEnter:v==="Ctrl + Enter"})}/>
-      </SettingRow>
+      <PreferenceRows page="通用" prefs={prefs()} update={updatePrefs} compact={short()}/>
+    </View>;
+  }
+
+  function TypePreview() {
+    return <View class={"mt-3 px-4 py-3 border rounded-xl "+line}>
+      <Text class={"text-xs "+hint}>对话预览</Text>
+      <View class="self-center gap-2" style={{width:prefs().wide?"100%":"76%"}}>
+        <View class={"self-end px-3 py-1 rounded-[14px] "+soft}>
+          <Text class={ink} style={{fontFamily:font,fontSize:prefs().size,lineHeight:prefs().size*1.58}}>先看哪段代码？</Text>
+        </View>
+        <Text testID="type-preview" class={ink} style={{fontFamily:font,fontSize:prefs().size,lineHeight:prefs().size*1.75}}>从入口函数开始，跟着一次请求读到返回结果。</Text>
+      </View>
     </View>;
   }
 
@@ -510,24 +499,11 @@ export function Workbench(props:{start:Launcher}) {
             </View>
           </Button>)}
       </View>
-      <SettingRow title="对话字号">
-        <SettingSelect label="对话字号" values={["14 px","15 px","16 px","17 px"]} value={prefs().size+" px"} width={94}
-          choose={v=>updatePrefs({size:parseInt(v,10)})}/>
-      </SettingRow>
-      <SettingRow title="对话宽度">
-        <SettingSelect label="对话宽度" values={["标准","加宽"]} value={prefs().wide?"加宽":"标准"} width={94}
-          choose={v=>updatePrefs({wide:v==="加宽"})}/>
-      </SettingRow>
-      {([["dates","在侧栏显示会话时间"],["quick","在新会话显示快捷任务"],["recent","在新会话显示上次任务"]] as const).map(([k,label])=>
-        <SettingRow title={label}>
-          <Switch testID={"pref-"+k} accessibilityLabel={label} checked={prefs()[k]} hitSlop={5}
-            trackClass="w-9 h-5 p-[2px] rounded-full bg-zinc-300 dark:bg-zinc-600 checked:bg-[#242427] dark:checked:bg-[#f3f3f4]"
-            thumbClass="w-4 h-4 rounded-full bg-white dark:checked:bg-[#1d1e20] checked:translate-x-4"
-            onChange={e=>updatePrefs({[k]:e.checked})}/>
-        </SettingRow>)}
+      <PreferenceRows page="外观" prefs={prefs()} update={updatePrefs}/>
+      <TypePreview/>
       <View class="flex-row items-center justify-between pt-2">
         <Text class={"text-xs "+hint}>仅重置外观，不影响模型和会话。</Text>
-        <Btn label="恢复默认" icon="redo" size={15} run={()=>updatePrefs({...defaults,ctrlEnter:prefs().ctrlEnter})}/>
+        <Btn label="恢复默认" icon="redo" size={15} run={()=>updatePrefs(appearance)}/>
       </View>
     </View>;
   }
@@ -561,7 +537,7 @@ export function Workbench(props:{start:Launcher}) {
       <Text class={caption}>密钥 · 更换端点须重新填写</Text>
       <Input testID="key" accessibilityLabel="API Key" masked autoComplete="off" class={field} value={key()} onChange={e=>key.set(e.value)}
         placeholder={state().hasKey?"已保存，留空沿用":"输入 API Key"}/>
-      <Text class={"text-xs "+warning}>Windows 默认使用当前用户的 DPAPI 保护新密钥。旧配置或显式关闭保护时仍可能保留明文。</Text>
+      <Text class={"text-xs "+warning}>{os==="windows"?"Windows 默认使用当前用户的 DPAPI 保护新密钥。旧配置或显式关闭保护时仍可能保留明文。":"密钥由当前后端保存。请勿共享数据目录或将配置提交到仓库。"}</Text>
       <View class="flex-row gap-2 justify-end pt-3">
         <Btn label="取消" extra="px-4" run={leaveSettings}/>
         <Btn label="保存配置" extra="px-4" primary disabled={fixed()} run={()=>void save()}/>
@@ -571,54 +547,120 @@ export function Workbench(props:{start:Launcher}) {
 
   function Shortcuts() {
     return <View>
-      {[["新建会话","Ctrl","N"],["搜索会话","Ctrl","K"],["切换侧栏","Ctrl","B"],["打开设置","Ctrl",","],
-        ["发送消息",...(prefs().ctrlEnter?["Ctrl","Enter"]:["Enter"])],["输入换行","Shift","Enter"],["关闭弹窗","Esc"]].map(([label,...keys])=>
+      {[["新建会话","mod+n"],["搜索会话","mod+k"],["切换侧栏","mod+b"],["打开设置","mod+,"],["在设置中查找","mod+f"],
+        ["发送消息",prefs().ctrlEnter?"mod+enter":"enter"],["输入换行","shift+enter"],["关闭弹窗","escape"]].map(([label,key])=>
         <SettingRow title={label}>
-          <View class="flex-row items-center gap-1">
-            {keys.map(k=><View class={"rounded-md px-2 h-6 min-w-6 items-center justify-center border "+line+" "+soft}>
-              <Text class={"text-xs font-medium "+muted}>{k}</Text>
-            </View>)}
+          <View class={"rounded-md px-2 h-6 min-w-6 items-center justify-center border "+line+" "+soft}>
+            <Text class={"text-[13px] font-medium "+muted}>{shortcut(key)}</Text>
           </View>
         </SettingRow>)}
     </View>;
   }
 
   function Preferences() {
-    const compact=computed(()=>width()<760);
-    const w=computed(()=>Math.min(848,width()-32)), h=computed(()=>Math.min(568,height()-32));
-    return <Dialog class="absolute" style={{left:(width()-w())/2,top:(height()-h())/2}}
-      accessibilityLabel="设置" animation="none" autoFocus={false} closeOnBackdropPress={page()!=="模型设置"}
+    const compact=computed(()=>width()<800);
+    const w=computed(()=>Math.min(954,width()-32)), h=computed(()=>Math.min(682,height()-(mac?64:32)));
+    const finding=computed(()=>!!prefSearch().trim() || changedOnly());
+    const results=computed(()=>findSettings(prefSearch(),prefs(),changedOnly()));
+    const nav=computed(()=>compact()?[{title:"",links:groups.map(g=>g[1]).flat()}]:groups.map(([title,links])=>({title,links})));
+    let scroll:ScrollRef|undefined, input:InputRef|undefined;
+    cleanup(keymap.bind("mod+f",()=>{
+      input?.focus();
+      input?.setSelection(0,prefSearch().length);
+    },{when:"always"}));
+    function navigate(name:Page) {
+      selectPage(name);
+      scroll?.scrollTo({y:0,animated:false});
+    }
+    function ModifiedFilter() {
+      return <Btn id="changed-only" label="已修改" icon={changedOnly()?"check":"diff"} size={15} active={changedOnly()}
+        tip="只看偏离默认值的本地偏好" extra={"px-3 border "+line} run={()=>changedOnly.set(!changedOnly())}/>;
+    }
+    const descriptions:Record<Page,string>={
+      "通用":"选择运行环境，设置日常操作方式。","外观":"调整主题、排版和新会话界面。",
+      "个性化":"为常用的开发流程准备可复用的提示词。","快捷键":"使用键盘在工作台中快速操作。",
+      "模型设置":"管理当前后端的模型连接和凭据。","工具与权限":"查看当前后端提供的工具、命令和审批方式。",
+      "用量统计":"查看当前会话的输入与输出分布。","项目管理":"管理侧栏中的项目和会话显示方式。",
+      "会话管理":"跨项目查找、固定和恢复会话，不打断当前对话。"
+    };
+    return <Dialog class="absolute" style={{left:(width()-w())/2,top:Math.max(mac?48:0,(height()-h())/2)}}
+      accessibilityLabel="设置" animation="none" autoFocus={false} closeOnBackdropPress={page()!=="模型设置" && page()!=="个性化"}
       backdropStyle={{backgroundColor:dark()?"#00000080":"#10121642"}} backdropTestID="settings-backdrop"
       onOpenChange={e=>{if(!e.open) leaveSettings()}}>
       <View testID="preferences" class={"overflow-hidden rounded-[20px] border "+line+" "+surface+(compact()?"":" flex-row")}
         style={{width:w(),height:h(),boxShadow:"0 18px 64px -12px #10121640, 0 2px 8px #1012160c"}}>
-        <View class={(compact()?"flex-row items-center px-2 py-2 border-b ":"w-[194px] px-3 pt-[25px] pb-5 border-r ")+"bg-[#f8f8f9] dark:bg-[#18191b] "+line}>
-          {!compact() && <Text class={"font-semibold text-[19px] px-3 mb-6 "+ink}>设置</Text>}
-          <View class={"flex-1 gap-1 "+(compact()?"flex-row":"")}>
-            {pages.map(([name,icon])=>
-              <Btn label={name} left={!compact()} icon={compact()?undefined:icon} size={18} tone={page()===name?"ink":"dim"}
-                text={"text-sm "+(page()===name?"font-medium ":"")+ink} active={page()===name}
-                extra={compact()?"flex-1 h-9":"h-[38px] px-3 gap-[10px]"} run={()=>selectPage(name)}/>)}
+        <View class={(compact()?"px-2 pt-2 pb-1 border-b ":"w-[218px] px-3 pt-6 pb-4 border-r ")+"bg-[#f8f8f9] dark:bg-[#18191b] "+line}>
+          {!compact() && <Text class={"font-semibold text-[20px] px-3 mb-4 "+ink}>设置</Text>}
+          <View class="flex-row gap-2 items-center px-1">
+            <View class="flex-1">
+              <Filter id="pref-search" value={prefSearch()} label={"搜索设置  "+shortcut("mod+f")} change={prefSearch.set} input={ref=>{input=ref}}
+                submit={()=>{const first=results()[0]; if(first)navigate(first.page)}}/>
+            </View>
+            {compact() && <ModifiedFilter/>}
+            {compact() && <Btn icon="close" compact label="关闭" run={leaveSettings}/>}
           </View>
-          {compact()?<Btn icon="close" compact label="关闭" run={leaveSettings}/>:
-            <View class="flex-row gap-[10px] items-center px-3">
-              <Brand/>
-              <View class="gap-[2px]">
-                <Text class={"text-[13px] font-semibold "+ink}>Tcode</Text>
-                <Text class={"text-xs "+hint}>{(view().active?view().active+" · ":"")+status()}</Text>
-              </View>
-            </View>}
+          <Scroll class={compact()?"max-h-[68px] mt-1":"flex-1 mt-1"}>
+            <View class={compact()?"":"pb-3"}>
+              {nav().map(group=><View class={compact()?"flex-row flex-wrap w-full":"gap-[2px]"}>
+                {!compact() && <Text class={"pl-3 pt-4 pb-[5px] text-xs font-medium "+hint}>{group.title}</Text>}
+                {group.links.map(([name,icon])=>
+                  <Btn id={"pref-page-"+name} label={name} left={!compact()} icon={compact()?undefined:icon} size={17} tone={!finding() && page()===name?"ink":"dim"}
+                    text={(compact()?"text-[13px] ":"text-sm ")+(!finding() && page()===name?"font-medium ":"")+ink} active={!finding() && page()===name}
+                    extra={compact()?"w-[20%] h-8":"h-9 px-3 gap-[10px]"} run={()=>navigate(name)}/>)}
+              </View>)}
+            </View>
+          </Scroll>
+          {!compact() && <View class={"flex-row gap-[10px] items-center px-3 pt-4 border-t "+line}>
+            <Brand/>
+            <View class="gap-[2px]">
+              <Text class={"text-[13px] font-semibold "+ink}>Tcode</Text>
+              <Text class={"text-xs "+hint}>{(view().active?view().active+" · ":"")+status()}</Text>
+            </View>
+          </View>}
         </View>
         <View class="flex-1 min-w-0 min-h-0">
-          {!compact() && <View class="pl-8 pr-5 pt-[22px] pb-[18px] flex-row items-center">
-            <Text class={"text-[21px] font-semibold flex-1 "+ink}>{page()}</Text>
+          {!compact() && <View class="pl-9 pr-5 pt-6 pb-5 flex-row gap-3">
+            <View class="flex-1 gap-[6px]">
+              <Text class={"text-[22px] font-semibold "+ink}>{finding()?changedOnly()?"已修改的偏好":"搜索结果":page()}</Text>
+              <Text class={"text-[13px] "+muted}>{finding()?changedOnly()?"逐项还原，不影响模型、密钥和任务模板。":"直接调整偏好，或打开所属页面。":descriptions[page()!]}</Text>
+            </View>
+            {<ModifiedFilter/>}
             <Btn icon="close" compact label="关闭" size={19} run={leaveSettings}/>
           </View>}
-          <Scroll class="flex-1" testID="pref-scroll">
-            <View class={compact()?"px-5 pt-2 pb-4":"px-8 pb-5"}>
+          {finding() && <Scroll testID="pref-results" class="flex-1">
+            <View class={compact()?"px-5 py-2":"px-9 pb-6"}>
+              {storageError() && <Text class={"text-xs py-2 "+warning}>无法读取或保存本地偏好</Text>}
+              {results().map(({page:name,icon,rows})=><View class="mb-5">
+                <View class="flex-row items-center gap-2 mb-1">
+                  <Icon name={icon} size={17} tone="ink"/>
+                  <Text class={"flex-1 text-sm font-semibold "+ink}>{name}</Text>
+                  <Btn id={"open-"+name} label="打开" tip={"打开"+name} endIcon="next" size={14} run={()=>navigate(name)}/>
+                </View>
+                {rows.length?<PreferenceRows page={name} prefs={prefs()} update={updatePrefs} rows={rows}/>:
+                  <Text class={"text-[13px] "+muted}>{descriptions[name]}</Text>}
+                {!changedOnly() && rows.some(([,id])=>id==="size" || id==="wide" || id==="theme") && <TypePreview/>}
+              </View>)}
+              {!results().length && <View class="items-center gap-3 py-12">
+                <Icon name={changedOnly()?"check":"search"} size={24}/>
+                <Text class={"text-sm "+muted}>{prefSearch().trim()?"没有匹配的设置":"本地偏好均为默认值"}</Text>
+                <Btn label="返回设置" icon="back" run={clearFind}/>
+              </View>}
+            </View>
+          </Scroll>}
+          {/* 搜索只暂时隐藏编辑器，清空查询时保留未保存的输入。 */}
+          <Scroll class={finding()?"hidden":"flex-1"} testID="pref-scroll" ref={el=>{scroll=el}}>
+            <View class={compact()?"px-5 pt-2 pb-4":"px-9 pb-6"}>
               {!!view().error && <Text class="text-red-700 dark:text-red-300 py-2">{view().error}</Text>}
               {storageError() && <Text class={"text-xs py-2 "+warning}>无法读取或保存本地偏好</Text>}
-              {page()==="通用"?<General/>:page()==="外观"?<Appearance/>:page()==="模型设置"?<ModelSettings/>:<Shortcuts/>}
+              {page()==="通用"?<General/>:page()==="外观"?<Appearance/>:page()==="模型设置"?<ModelSettings/>:
+                page()==="个性化"?<Personal prefs={prefs()} update={updatePrefs} disabled={!view().active || trace() || command()}
+                  insert={text=>{leaveSettings();insertMessage(text)}}/>:
+                page()==="工具与权限"?<Tools prefs={prefs()} update={updatePrefs} state={state()} mode={mode()} disabled={fixed()} manage={managePermissions}/>:
+                page()==="用量统计"?<Usage state={state()} backend={view().active||"未连接"}/>:
+                page()==="项目管理"?<Projects prefs={prefs()} update={updatePrefs} state={state()} disabled={fixed()}
+                  pick={()=>{leaveSettings();void act({kind:"pick"})}}
+                  open={async path=>{if(!fixed() && await act({kind:"project",path}))leaveSettings()}}/>:
+                page()==="会话管理"?<Sessions state={state()} disabled={!canEdit()} pin={pin} archive={archive}/>:<Shortcuts/>}
             </View>
           </Scroll>
         </View>
@@ -627,30 +669,31 @@ export function Workbench(props:{start:Launcher}) {
   }
 
   return <Window id="main" title="Tcode" defaultSize={{width:1100,height:780}} minSize={{width:560,height:500}}
+    titleBar={mac?{style:"hidden",height:54,controls:"system"}:undefined}
     closeOnPress={false} onClosePress={requestClose}>
     <View class={"flex-1 flex-row "+surface} onLayout={e=>{
       width.set(e.bounds.size.width);
       height.set(e.bounds.size.height);
       short.set(height()<=650);
       const small=width()<=840;
-      if (small!==narrow()) { narrow.set(small); drawer.set(false); }
+      if (small!==narrow()) { closeSearch(); narrow.set(small); drawer.set(false); }
     }}>
       {sidebar() && <View testID="sidebar" style={narrow()?{width:rail(),position:"absolute",top:0,left:0,bottom:0,zIndex:10}:{width:rail()}}
         class={"bg-[#fafafa] dark:bg-[#17181a] px-2 border-r "+line}>
-        <View class="flex-row items-center gap-2 pl-[10px] pr-1 h-[54px]">
-          <Brand small/>
+        <View class="flex-row items-center gap-2 pr-1 h-[54px]" desktop={{windowDrag:mac}} style={{paddingLeft:mac?controls():10}}>
+          {!mac && <Brand small/>}
           <Text class={"font-semibold flex-1 text-base "+ink} style={{fontFamily:font}}>Tcode</Text>
-          <Btn id="collapse" icon="panel" size={18} compact label="收起侧栏" tip="收起侧栏  Ctrl B" run={()=>showSidebar(false)}/>
+          <Btn id="collapse" icon="panel" size={18} compact label="收起侧栏" tip={"收起侧栏  "+shortcut("mod+b")} run={()=>showSidebar(false)}/>
         </View>
         <View class="gap-[2px]">
-          <Btn label="新建会话" icon="plus" size={18} tone="ink" active={fresh()} left text={"text-sm "+ink} tip="新建会话  Ctrl N"
-            extra={sideBtn+(fresh()?" bg-white dark:bg-[#303135] shadow-sm":"")} run={newChat} disabled={!canNew()}/>
+          <Btn label="新建会话" icon="plus" size={18} tone="ink" left text={"text-sm font-medium "+ink} hint={shortcut("mod+n")}
+            extra={sideBtn+" bg-white dark:bg-[#303135] shadow-sm hover:bg-[#f5f5f6] dark:hover:bg-[#393a40]"} run={newChat} disabled={!canNew()}/>
           {searching()?<View class={"flex-row h-[34px] pl-[10px] rounded-lg items-center focus-within:ring-2 "+surface}>
             <Icon name="search" size={18}/>
             <Input testID="search" ref={node=>{searchField=node}} accessibilityLabel="搜索会话" placeholder="搜索当前项目"
               class={"flex-1 px-2 h-8 text-sm "+ink} value={query()} onChange={e=>query.set(e.value)} onSubmit={()=>{if(filtered().length)resume(filtered()[0].id)}}/>
-            <Btn label="关闭搜索" compact icon="close" run={closeSearch}/>
-          </View>:<Btn label="搜索会话" icon="search" size={18} tone="ink" left text={"text-sm "+ink} extra={sideBtn} tip="搜索会话  Ctrl K" run={searchSessions}/>}
+            <Btn label="关闭搜索" compact icon="close" run={dismissSearch}/>
+          </View>:<Btn label="搜索会话" icon="search" size={18} tone="ink" left text={"text-sm "+ink} extra={sideBtn} hint={shortcut("mod+k")} run={searchSessions}/>}
           <Btn label="项目文件" icon="file" size={18} tone="ink" left text={"text-sm "+ink} extra={sideBtn} run={openFiles} disabled={unavailable()}/>
         </View>
         <Scroll class="flex-1 mt-4">
@@ -670,7 +713,7 @@ export function Workbench(props:{start:Launcher}) {
                   run={()=>projectsFolded.set(!projectsFolded())}/>
                 <Btn icon="plus" label="选择项目目录" compact extra="w-7 h-7" run={()=>void act({kind:"pick"})} disabled={fixed()}/>
               </View>
-              {!projectsFolded() && projects().map((project,index)=><Project project={project} index={index}/>)}
+              {!projectsFolded() && projects().map((project,index)=>(!prefs().hideOffline || project.available || project.path===state().project) && <Project project={project} index={index}/>)}
             </View>}
             <View class="flex-row items-center pr-1">
               {searching()?<Text class={"flex-1 h-8 px-2 py-2 "+groupTitle}>搜索结果</Text>:
@@ -695,17 +738,22 @@ export function Workbench(props:{start:Launcher}) {
           </View>
         </Scroll>
         <View class="py-2">
-          <Btn id="open-settings" label="设置" extra={sideBtn} icon="settings" size={18} left tip="设置  Ctrl ," run={showOptions}/>
+          <Btn id="open-settings" label="设置" extra={sideBtn} icon="settings" size={18} left hint={shortcut("mod+,")} run={showOptions}/>
         </View>
       </View>}
-      {narrow() && drawer() && <Button accessibilityLabel="关闭侧栏" onPress={()=>drawer.set(false)}
+      {narrow() && drawer() && <Button accessibilityLabel="关闭侧栏" onPress={()=>showSidebar(false)}
         class="absolute inset-0 bg-black/20" style={{zIndex:5}}/>}
       <View class="flex-1 min-w-0">
-        <View testID="header" class={"flex-row items-center gap-[6px] h-[54px] "+(width()>1060?"pl-5 pr-[18px] ":tight()?"px-[9px] ":"px-[14px] ")}>
-          {!sidebar() && <Btn id="expand" icon="panel" compact label="展开侧栏" run={()=>showSidebar(true)}/>}
+        <View testID="header" desktop={{windowDrag:mac}} class={"flex-row items-center h-[54px] "+(tight()?"gap-1 pr-2":"gap-[6px] pr-4")}
+          style={{paddingLeft:mac && (narrow() || !sidebar())?controls()+8:tight()?9:16}}>
+          {!sidebar() && <View class="flex-row items-center">
+            <Btn id="expand" icon="panel" compact label="展开侧栏" tip={"展开侧栏  "+shortcut("mod+b")} run={()=>showSidebar(true)}/>
+            <Btn id="quick-search" icon="search" compact label="搜索会话" tip={"搜索会话  "+shortcut("mod+k")} run={searchSessions}/>
+            <Btn id="quick-new" icon="add" compact label="新建会话" tip={"新建会话  "+shortcut("mod+n")} run={newChat} disabled={!canNew()}/>
+          </View>}
           <View class="flex-1 min-w-0 flex-row items-center gap-[5px]">
-            {!fresh() && width()>1060 && !rename() && <View style={{maxWidth:"45%"}}><ProjectPicker/></View>}
-            {!fresh() && width()>1060 && !rename() && <Text class="text-[#dcdcde] dark:text-[#414249] mx-[3px]">/</Text>}
+            {breadcrumb() && <View style={{maxWidth:"45%"}}><ProjectPicker/></View>}
+            {breadcrumb() && <Text class="text-[#dcdcde] dark:text-[#414249] mx-[3px]">/</Text>}
             {rename()?<View class="flex-1 flex-row gap-1">
               <Input testID="title" autoFocus class={"flex-1 "+field} value={title()} onChange={e=>title.set(e.value)} onSubmit={changeTitle}/>
               <Btn label="保存标题" disabled={!title().trim() || fixed()} icon="check" compact run={changeTitle}/>
@@ -714,9 +762,9 @@ export function Workbench(props:{start:Launcher}) {
                 disabled={fixed()||!state().ready} extra="px-[5px] disabled:opacity-100" run={changeTitle}/>
             </View>}
           </View>
-          {!fresh() && <View class="flex-row gap-px mr-[7px]">
+          {!fresh() && <View class={"flex-row gap-px rounded-[10px] p-[3px] mr-1 "+soft}>
             {["对话","轨迹"].map((label,i)=><Btn label={label} active={trace()===!!i}
-              extra={"w-[50px] h-8 "+(trace()===!!i?soft:"")} run={()=>switchTrace(!!i)}/>)}
+              extra={(tight()?"w-11 ":"w-[50px] ")+"h-7 "+(trace()===!!i?"bg-white dark:bg-[#3d3f45] shadow-sm":"")} run={()=>switchTrace(!!i)}/>)}
           </View>}
           <View class="flex-row items-center gap-[3px]">
             {!sidebar() && <Btn id="open-settings" label="设置" icon="settings" size={18} compact run={showOptions}/>}
@@ -770,7 +818,7 @@ export function Workbench(props:{start:Launcher}) {
               maintainVisibleContentPosition={{autoscrollToBottomThreshold:40}}
               onScroll={e=>away.set(e.contentSize.height-e.size.height-e.offset.y>40)}>
               {(item,index)=><Message row={item()} size={prefs().size} plan={!!state().plan}
-                openTools={openTools()} toggleTool={toggleTool}
+                toolOpen={prefs().expandTools!==toolOverrides().has(item().source!)} toggleTool={toggleTool}
                 files={openFiles} insert={insertMessage} streaming={state().busy && index()===entries().length-1}
                 answer={answer} disabled={unavailable()} trace={()=>switchTrace(true)}/>}
             </List>
@@ -852,7 +900,8 @@ export function Workbench(props:{start:Launcher}) {
           </View>}
           {fresh() && <View class="items-center pb-[5px]">
             {prefs().quick && <View class="flex-row gap-2 justify-center mt-3 flex-wrap">
-              {quick.map(([icon,label,q])=><Btn label={label} icon={icon} size={15} tip={q} run={()=>preset(q)}/>)}
+              {quick.map(([icon,label,q],i)=><Btn label={prefs().templates[i]?.name??label} icon={icon} size={15}
+                tip={prefs().templates[i]?.body??q} run={()=>preset(prefs().templates[i]?.body??q,prefs().draftOnly || !!prefs().templates[i])}/>)}
             </View>}
             {prefs().recent && !!recent() && <View class={short()?"mt-2":"mt-5"}>
               <Button testID="continue" accessibilityLabel={"继续上次任务 "+recent()!.title} disabled={fixed()}

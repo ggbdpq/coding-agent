@@ -512,7 +512,8 @@ test("重开沿用本地外观和发送偏好，重置不更改后端或草稿",
   await app.keyboard.press("Escape");
   expect(app.layout("id:composer")!.width).toBeGreaterThan(original);
   const saved=app.storage();
-  expect(JSON.parse(saved["workbench.preferences.v1"])).toEqual({theme:"dark",size:16,ctrlEnter:true,wide:true,dates:false,quick:false,recent:true});
+  expect(JSON.parse(saved["workbench.preferences.v1"])).toEqual({theme:"dark",size:16,ctrlEnter:true,wide:true,dates:false,quick:false,recent:true,
+    hideOffline:false,expandTools:false,startCollapsed:false,draftOnly:false,limit:6,templates:[]});
   const next=await open("./Fake.tsx",{...opts,storage:saved});
   await next.waitFor("id:backend-Go");
   expect(next.layout("id:composer")!.width).toBeGreaterThan(original);
@@ -572,4 +573,146 @@ test("从本地读回 Ctrl + Enter 后，单按回车只换行，隐藏侧栏日
   expect(app.value("id:draft")).toBe("审批\n");
   await app.keyboard.press("Control+Enter");
   await app.waitFor("id:allow");
+});
+
+test("按关键词查找设置；跨项目固定、归档和恢复不切换会话",async()=>{
+  const app=await open("./Fake.tsx",{platform:"windows",width:1100,height:780});
+  await app.waitFor("text:历史 999");
+  await app.type("id:draft","不要切走");
+  await app.press("id:open-settings");
+  await app.type("id:pref-search","归档");
+  await app.press("id:preferences >> text:会话管理");
+  await app.type("id:session-filter","整理组件");
+  await app.press("id:manage-pin-0");
+  await app.waitFor("id:preferences >> text:取消固定");
+  await app.press("id:manage-archive-0");
+  await app.press("id:filter-archived");
+  await app.press("id:manage-restore-0");
+  await app.waitUntil(()=>!app.shows("id:manage-restore-0"));
+  await app.keyboard.press("Escape");
+  expect(app.value("id:draft")).toBe("不要切走");
+  expect(app.shows("text:历史 999")).toBe(true);
+});
+
+test("自定义快捷任务跨窗口保留，只插入草稿；外观重置不清除任务",async()=>{
+  const opts={platform:"windows" as const,width:1152,height:800};
+  const app=await open("./Fake.tsx",opts);
+  await app.waitFor("id:backend-TypeScript");
+  await app.press("id:open-settings");
+  await app.press("text:个性化");
+  await app.clear("id:template-name");
+  await app.type("id:template-name","梳理模块");
+  await app.clear("id:template-body");
+  expect(app.enabled("id:template-save")).toBe(false);
+  await app.type("id:template-body","先读目录，再解释入口。");
+  await app.press("id:template-save");
+  await app.press("text:外观");
+  await app.press("text:恢复默认");
+  const next=await open("./Fake.tsx",{...opts,storage:app.storage()});
+  await next.waitFor("id:backend-TypeScript");
+  await next.keyboard.press("Control+n");
+  await next.press("text:梳理模块");
+  expect(next.value("id:draft")).toBe("先读目录，再解释入口。");
+  expect(next.shows("id:stop")).toBe(false);
+});
+
+test("项目和工具偏好实际作用于侧栏和工具结果，启用后仍能手动折叠",async()=>{
+  const app=await open("./Fake.tsx",{platform:"windows",width:1100,height:780});
+  await app.waitFor("id:backend-TypeScript");
+  await app.press("id:open-settings");
+  await app.press("text:项目管理");
+  await app.press("id:pref-hideOffline");
+  await app.press("text:工具与权限");
+  await app.press("id:pref-expandTools");
+  await app.keyboard.press("Escape");
+  expect(app.count("id:project-3")).toBe(0);
+  await app.press("id:project-1");
+  await app.press("id:threads-1 >> text:整理组件");
+  await app.waitFor("text:Button.tsx");
+  await app.press("text:已查看 1 个文件");
+  expect(app.count("text:Button.tsx")).toBe(0);
+});
+
+test("审批中允许查看数据，禁止在设置中切换或整理会话",async()=>{
+  const app=await open("./Fake.tsx",{platform:"windows",width:1100,height:780});
+  await app.waitFor("id:backend-TypeScript");
+  await app.type("id:draft","审批");
+  await app.submit("id:draft");
+  await app.waitFor("id:allow");
+  await app.press("id:open-settings");
+  await app.press("text:用量统计");
+  expect(app.shows("id:preferences >> text:输入 Token")).toBe(true);
+  await app.press("text:项目管理");
+  expect(app.enabled("id:manage-project-1")).toBe(false);
+  await app.press("text:会话管理");
+  expect(app.enabled("id:manage-archive-0")).toBe(false);
+  await app.keyboard.press("Escape");
+  await app.press("id:deny");
+  await app.waitFor("text:决策 deny");
+});
+
+test("最小窗口完整显示通用页，导航可达，快捷任务设置不会在切换任务时丢失编辑",async()=>{
+  const app=await open("./Fake.tsx",{platform:"windows",width:560,height:500});
+  await app.waitFor("id:backend-TypeScript");
+  await app.press("id:open-settings");
+  expect(app.layout("id:pref-startCollapsed")?.clipped).toBe(false);
+  await app.press("text:个性化");
+  await app.type("id:template-name","测试");
+  await app.press("id:template-1");
+  await app.press("id:template-0");
+  expect(app.value("id:template-name")).toBe("审查代码测试");
+});
+
+test("设置搜索可直接改值、筛选已修改和逐项恢复，不影响未保存的任务或其他偏好",async()=>{
+  const key="workbench.preferences.v1";
+  const app=await open("./Fake.tsx",{platform:"windows",width:1100,height:780,storage:{[key]:'{"dates":false}'}});
+  await app.waitFor("id:backend-TypeScript");
+  await app.press("id:open-settings");
+  await app.press("text:个性化");
+  await app.type("id:template-name","草稿");
+  await app.type("id:pref-search","字号");
+  expect(app.shows("id:pref-results >> text:15 px")).toBe(true);
+  await app.press("id:pref-results >> text:15 px");
+  await app.press("text:17 px");
+  expect(JSON.parse(app.storage()[key]).size).toBe(17);
+  await app.clear("id:pref-search");
+  await app.press("id:changed-only");
+  expect(app.shows("id:reset-dates")).toBe(true);
+  expect(app.count("id:reset-wide")).toBe(0);
+  await app.press("id:reset-size");
+  expect(JSON.parse(app.storage()[key]).size).toBe(15);
+  expect(JSON.parse(app.storage()[key]).dates).toBe(false);
+  await app.keyboard.press("Escape");
+  expect(app.value("id:template-name")).toBe("审查代码草稿");
+  await app.keyboard.press("Escape");
+  expect(app.count("id:preferences")).toBe(0);
+});
+
+test("三端快捷键、窄窗搜索退出和草稿保留",async()=>{
+  for (const platform of ["macos","linux","windows"] as const) {
+    const app=await open("./Fake.tsx",{platform,width:1100,height:780});
+    const mod=platform==="macos"?"Meta":"Control";
+    await app.waitFor("id:backend-TypeScript");
+    expect(app.shows("id:sidebar >> text:"+(platform==="macos"?"⌘K":"Ctrl+K"))).toBe(true);
+    expect(app.layout("id:sidebar")?.width).toBe(platform==="linux"?248:231);
+    await app.keyboard.press(mod+"+,");
+    await app.waitFor("id:preferences");
+    await app.keyboard.press(mod+"+f");
+    await app.keyboard.press("f");
+    expect(app.value("id:pref-search")).toBe("f");
+    await app.keyboard.press("Escape");
+    await app.keyboard.press("Escape");
+    await app.setViewport(560,500);
+    await app.waitFor("id:quick-new");
+    if (platform==="macos") expect(app.layout("id:expand")!.x).toBeGreaterThan(70);
+    await app.type("id:draft","留在当前会话");
+    await app.press("id:quick-search");
+    await app.type("id:search","测试");
+    await app.keyboard.press("Escape");
+    expect(app.count("id:sidebar")).toBe(0);
+    expect(app.value("id:draft")).toBe("留在当前会话");
+    for(const id of ["quick-new","open-settings","send","rename"]) expect(app.layout("id:"+id)?.clipped).toBe(false);
+    await app.press("id:quick-new");
+    await app.waitFor("id:greeting");
+  }
 });
