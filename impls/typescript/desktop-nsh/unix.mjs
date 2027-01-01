@@ -15,6 +15,7 @@ mkdirSync(cache,{recursive:true});
 const stage=mkdtempSync(join(cache,"unix-"));
 const out=join(cache,target);
 const packaged=mode==="package";
+const dialogue=mode==="test" && process.argv[3]==="--dialogue";
 const backend=packaged?join(stage,"backend"):stage;
 const go=join(backend,"gcode");
 const env={...process.env};
@@ -90,8 +91,11 @@ try {
   }
   writeFileSync(join(stage,"nsh.json"),JSON.stringify(manifest));
   const entry={package:".",run:"Dev.tsx",test:"Live.test.tsx"}[mode];
-  execFileSync("nsh",[mode,entry,...args],{cwd:stage,env,stdio:"inherit"});
-  if (mode==="test") {
+  if (dialogue) {
+    execFileSync(process.execPath,[join(ui,"test/dialogue.mjs"),target,...process.argv.slice(4,6),out],
+      {cwd:stage,env,stdio:"inherit"});
+  } else execFileSync("nsh",[mode,entry,...args],{cwd:stage,env,stdio:"inherit"});
+  if (mode==="test" && !dialogue) {
     mkdirSync(out,{recursive:true});
     for (const png of ["typescript.png","go.png","python.png","rust.png","csharp.png","return.png","tools.png","rust-tools.png","csharp-tools.png"]) copyFileSync(join(stage,png),join(out,png));
   }

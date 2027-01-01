@@ -1,4 +1,7 @@
-param([switch]$Test)
+param([switch]$Test, [ValidateRange(1,65535)][int]$DialoguePort, [string]$Model)
+if ($DialoguePort) {
+    if (!$Test -or !$Model) { throw '模型验收需指定 -Test -DialoguePort <端口> -Model <模型名>' }
+}
 $ErrorActionPreference = 'Stop'
 $oldPython = $env:PCODE_NSH_PYTHON
 $oldEntry = $env:PCODE_NSH_CLI
@@ -44,10 +47,14 @@ try {
     if ($Test) {
         Push-Location $stage
         try {
-            nsh test Live.test.tsx --target windows --verbose
-            if ($LASTEXITCODE) { throw "nsh test failed ($LASTEXITCODE)" }
             $out = New-Item -ItemType Directory -Force -Path "$PSScriptRoot/.nsh/windows"
-            Copy-Item -Path "$stage/*.png" -Destination $out.FullName
+            if ($DialoguePort) {
+                & $env:TCODE_NSH_NODE "$PSScriptRoot/test/dialogue.mjs" windows $DialoguePort $Model $out.FullName
+            } else {
+                nsh test Live.test.tsx --target windows --verbose
+            }
+            if ($LASTEXITCODE) { throw "nsh test failed ($LASTEXITCODE)" }
+            if (!$DialoguePort) { Copy-Item -Path "$stage/*.png" -Destination $out.FullName }
         } finally { Pop-Location }
     } else {
         nsh run "$stage/Dev.tsx" --target windows --release

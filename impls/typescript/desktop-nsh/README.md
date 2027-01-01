@@ -43,6 +43,20 @@ node unix.mjs package  # 打包当前系统与架构，不跨平台编译
 - test 在临时数据目录中使用当前 TypeScript 和 Python 项目，不读写日常后端配置。握手、偏好和草稿断言通过后，截图位于 `.nsh/macos/` 或 `.nsh/linux/` 下的 `typescript.png`、`go.png`、`python.png`、`rust.png`、`csharp.png`、`return.png`、`tools.png`、`rust-tools.png`、`csharp-tools.png`。未配置模型时可以切换后端，不能发起推理。
 - 打包仅带入 CLI、运行时及资源，不带本机数据。临时清单只授权开发用的五个绝对执行路径；发行包在自身资源中找五个程序，不依赖终端 PATH。Windows 入口仍使用下方 PowerShell 脚本。
 
+## 五后端真实对话验收（可选）
+
+先启动支持 OpenAI 流式工具调用的可信本机模型。以下示例使用已加载的 Qwen3-4B-Instruct-2507，端口和模型名按实际服务替换。测试固定访问 `http://127.0.0.1:<端口>/v1`，使用非敏感占位值 `local-only`，不需要云端密钥，也不会自动下载模型。普通切换测试不访问模型。
+
+```sh
+node unix.mjs test --dialogue 8080 Qwen3-4B-Instruct-2507
+```
+
+```powershell
+.\run.ps1 -Test -DialoguePort 8080 -Model Qwen3-4B-Instruct-2507
+```
+
+每端使用独立临时项目和数据目录：先做口算，再让模型调用 read 读取随机六位交接编号。关闭宿主并移走原文件后，重新启动并追问编号。检查完整工具卡片和 JSONL 中的调用 ID、回执、轮数，确认没有重复读取。截图在 `.nsh/<平台>/dialogue-*/`。测试不授予写权限，不自动同意任何审批；回复格式不符、模型不遵循工具调用要求或接口异常均会导致测试失败。
+
 ## Windows 启动
 
 以下命令在本目录使用 PowerShell 7 运行。构建需同架构 CPython 3.13 完整安装版（支持 `python3.13.exe` 或 `py -3.13`；也可将 `PCODE_NSH_PYTHON` 指向该解释器的绝对路径）。检查 `node -v`，确保 PATH 中排第一的是符合要求的版本。本次机器默认 Node 26.12.1，当前会话可这样切到已安装的 24.x。

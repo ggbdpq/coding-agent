@@ -29,6 +29,15 @@ with tempfile.TemporaryDirectory() as tmp:
     cs = root / 'csharp'
     for directory in ('core', 'kernel', 'plugins', 'providers', 'shell'):
         shutil.copytree(impls / 'csharp' / directory, cs / directory)
+    # 冻结版 ccode 在读取 usage 后仍直接索引空 choices。仅在 NSH 临时副本防越界；
+    # 上游修复后原行不再匹配，不覆盖新版解析器。
+    provider = cs / 'providers/OpenAi.cs'
+    source = provider.read_text(encoding='utf8')
+    old = 'var delta = chunk?["choices"]?[0]?["delta"];'
+    if old in source:
+        provider.write_text(source.replace(old,
+            'if (chunk?["choices"] is not JsonArray { Count: > 0 } choices) continue;\n'
+            '            var delta = choices[0]?["delta"];'), encoding='utf8')
     shutil.copyfile(impls / 'csharp/ccode.csproj', cs / 'ccode.csproj')
     shutil.copyfile(ui / 'ccode.cs', cs / 'Program.cs')
     subprocess.run(['dotnet', 'publish', 'ccode.csproj', '-c', 'Release', '-r', rid,

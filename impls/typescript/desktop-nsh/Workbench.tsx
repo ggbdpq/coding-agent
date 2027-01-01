@@ -372,7 +372,8 @@ export function Workbench(props:{start:Launcher}) {
     if (Date.now()-compositionEnd>40 && !trace()) void submit();
   },{when:"always"}):undefined);
   const status=computed(()=>!view().active?state().status:!state().online?"离线 · 正在重连":
-    pending().length?"待审批":state().busy?"运行中":!state().project?"请选择项目":!state().ready?"模型未配置":"已连接");
+    pending().length?"待审批":state().busy?"运行中":!state().project?"请选择项目":
+      pipeBackend() && state().model.name && !state().hasKey?"请重新填写密钥":!state().ready?"模型未配置":"已连接");
   const sideBtn=(linux?"h-9 ":"h-[34px] ")+"px-[10px] gap-[9px]";
   const groupTitle="text-xs font-medium "+muted;
 
@@ -860,7 +861,7 @@ export function Workbench(props:{start:Launcher}) {
                 accessibilityLabel="输入消息" class={"px-[6px] pb-2 "+ink}
                 style={{fontSize:prefs().size,lineHeight:prefs().size*1.65,fontFamily:font,placeholderColor:dark()?"#9b9ca5":"#787a82",
                   height:Math.max(short()?38:fresh()?59:42,Math.min(short()?76:152,inputHeight()))}}
-                placeholder={state().busy?"输入下一条任务，可排队一条":fresh()?"描述任务，@ 引用文件，/ 查看命令":"继续提问，@ 引用文件，/ 查看命令"}
+                placeholder={state().busy?(state().canQueue?"输入下一条任务，可排队一条":"当前任务运行中，可先写下草稿"):fresh()?"描述任务，@ 引用文件，/ 查看命令":"继续提问，@ 引用文件，/ 查看命令"}
                 value={draft()} multiline submitBehavior={prefs().ctrlEnter?"newline":"submit"}
                 onContentSizeChange={e=>inputHeight.set(Math.ceil(e.size.height))}
                 onCompositionChange={e=>{

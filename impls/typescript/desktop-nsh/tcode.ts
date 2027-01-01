@@ -56,7 +56,7 @@ function prompt(e:Event): Prompt {
     scope:!e.once && e.grantKey ? e.grantLabel || "本次会话允许同类操作" : undefined};
 }
 
-function redact(text:string) {
+export function redact(text:string) {
   return text.replace(/http:\/\/127\.0\.0\.1:\d+\/t\/[\w-]{16}\//g,"[本地服务地址已隐藏]");
 }
 

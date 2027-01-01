@@ -1,0 +1,52 @@
+import {open, test, expect} from "nsh/test";
+
+// 不注入历史或答案。每个阶段在独立宿主进程运行。
+test("真实对话与跨进程会话恢复",async()=>{
+  const {backend,code,restore,slug} = __CASE__;
+  const app=await open("./Dev.tsx",{storage:{backend},network:"live",width:1160,height:800});
+  const has=(s:string)=>app.texts().some(t=>t.includes(s));
+  const phase=restore?"restore":"tool";
+  const wait=async (check:()=>boolean)=>app.waitUntil(check,{timeout:55000});
+  const ask=async (text:string, answer:string)=>{
+    await app.type("id:draft",text);
+    await wait(()=>app.enabled("id:send"));
+    await app.press("id:send");
+    await wait(()=>app.value("id:draft")==="" && !app.shows("id:stop") && (has(answer)||has("本轮失败")||has("仅允许一次")));
+    if (has("仅允许一次")||has("本轮失败")) throw Error("不应发起写操作或模型请求失败");
+    expect(has(answer)).toBe(true);
+  };
+  try{
+    await app.waitFor("id:backend-"+backend,{timeout:18000});
+    if (has("模型未配置") || has("请重新填写密钥")) {
+      await app.press("id:open-settings");
+      await app.press("text:模型设置");
+      await app.type("id:key","local-only");
+      await app.press("text:保存配置");
+    }
+    await app.waitFor("text:已连接",{timeout:12000});
+    if(!restore){
+      await ask("请口算 18 加 25，只回复数字，不要使用工具。","43");
+      await app.screenshot(slug+"-chat.png");
+      await ask("请只调用一次 read 工具，读取当前项目的 handoff.txt，然后只回复文件中的六位交接编号。",code);
+    }else{
+      if(app.shows("id:continue")) await app.press("id:continue");
+      await wait(()=>has(code) && has("43"));
+      await app.screenshot(slug+"-reopened.png");
+      await ask("请仅根据上轮对话回复交接编号，格式为「已恢复：六位编号」。不要再调用工具。","已恢复："+code);
+    }
+    const card="text:已查看 1 个文件";
+    if(app.shows(card)) await app.press(card);
+    await app.screenshot(slug+"-"+phase+".png");
+    expect(app.shows(card)).toBe(true);
+    expect(has("交接小组：青松")).toBe(true);
+    expect(has("交接编号："+code)).toBe(true);
+    expect(app.texts().includes("handoff.txt")).toBe(true);
+    console.log(backend,phase,"已核对回复和 read 回执");
+  }catch(e){
+    await app.screenshot(slug+"-"+phase+"-failure.png");
+    throw e;
+  }finally{
+    try {await app.window("main").pressClose();}
+    catch(e) {if(!(e instanceof Error && e.message==="the host left")) throw e;}
+  }
+},145000);

@@ -35,6 +35,35 @@ def write(**obj):
     print(json.dumps(obj, ensure_ascii=False, separators=(',', ':')), file=wire, flush=True)
 
 
+def history_rows(messages):
+    """按调用 ID 关联真实回执。只投影展示字段，绝不执行历史中的工具请求。"""
+    calls = {}
+    for msg in messages:
+        role, content = msg.get('role'), msg.get('content')
+        if role in ('user', 'assistant'):
+            calls.clear()
+            if isinstance(content, str) and content:
+                yield dict(role='你' if role == 'user' else '助手', text=content)
+            if role == 'assistant':
+                for call in msg.get('tool_calls') or []:
+                    if isinstance(call, dict) and isinstance(call.get('id'), str) and isinstance(call.get('function'), dict):
+                        calls[call['id']] = call['function']
+        elif role == 'tool' and isinstance(content, str):
+            ident = msg.get('tool_call_id')
+            fn = calls.pop(ident, {}) if isinstance(ident, str) else {}
+            row = dict(role='工具', text=fn.get('name') or '工具结果', call=ident, output=content)
+            try:
+                args = json.loads(fn.get('arguments', '{}'))
+            except (ValueError, TypeError):
+                args = {}
+            if isinstance(args, dict):
+                for field in ('command', 'file_path', 'pattern', 'description'):
+                    if isinstance(args.get(field), str):
+                        row['detail'] = args[field]
+                        break
+            yield row
+
+
 class Native:
     """只启动构建目录中固定的内核；不接受路径、shell 命令或任意追加参数。"""
     def __init__(self, code):
@@ -130,7 +159,7 @@ class Desktop:
 
     def state(self, reload=False):
         def summaries(items):
-            return [dict(id=k, **{n: v for n, v in s.items() if n != 'file'})
+            return [dict(id=k, **{n: v for n, v in s.items() if n not in ('file', 'usage')})
                     for k, s in sorted(items.items(), key=lambda item: -item[1]['mtime'])]
 
         data = dict(project=self.project, session=self.sid, sessions=summaries(self.sessions),
@@ -141,10 +170,9 @@ class Desktop:
                     busy=self.busy, pending=[self.pending] if self.pending else [],
                     tools=self.tools, commands=[dict(name=k, description=v) for k, v in commands.items()])
         if reload:
-            roles = {'user': '你', 'assistant': '助手', 'tool': '工具'}
-            data.update(rows=[dict(role=roles[m['role']], text=m['content']) for m in self.history
-                              if m['role'] in roles and isinstance(m.get('content'), str) and m['content']],
-                        marks=[], input=0, output=0, changes=None)
+            usage = self.sessions.get(self.sid, {}).get('usage', {})
+            data.update(rows=list(history_rows(self.history)), marks=[], changes=None,
+                        input=usage.get('input', 0), output=usage.get('output', 0))
         return data
 
     def configure(self, req):
@@ -196,11 +224,18 @@ class Desktop:
             if self.stopping:
                 raise KeyboardInterrupt
             self.pending = dict(id=uuid4().hex, tool=req.tool, preview=req.preview, once=True)
-            write(state=dict(pending=[self.pending]))
+            write(event=dict(type='permission', **self.pending))
             self.lock.wait_for(lambda: self.stopping or not self.pending)
             if self.stopping:
                 raise KeyboardInterrupt
             return self.decision
+
+    def forward(self, event):
+        if event['type'] == 'usage':
+            usage = self.sessions[self.sid].setdefault('usage', dict(input=0, output=0))
+            usage['input'] += event['prompt_tokens']
+            usage['output'] += event['completion_tokens']
+        write(event=event)
 
     def native_turn(self, text):
         engine = self.native
@@ -220,7 +255,7 @@ class Desktop:
                     prompt = SimpleNamespace(tool=frame['tool'], preview=frame['preview'])
                     engine.send(allow=self.ask(prompt) == 'allow')
                 elif 'event' in frame:
-                    write(event=frame['event'])
+                    self.forward(frame['event'])
                 else:
                     raise ValueError('未知内核事件')
 
@@ -230,7 +265,7 @@ class Desktop:
                 if self.stopping and ev.type != 'turn_end':
                     raise KeyboardInterrupt
                 if ev.type != 'turn_end':
-                    write(event=dict(type=ev.type, **asdict(ev)))
+                    self.forward(dict(type=ev.type, **asdict(ev)))
 
         reason = 'completed'
         try:
@@ -248,7 +283,22 @@ class Desktop:
         finally:
             with self.lock:
                 self.busy, self.pending = False, None
-                write(event=dict(type='turn_end', reason='aborted' if self.stopping else reason), state=dict(busy=False, pending=[]))
+                # 三个内核的实时事件只有首行摘要，完整内容在实际消息里。只补齐本轮，
+                # 不重放工具、不把之前的结果误配给复用同一 ID 的新请求。
+                messages = self.history if self.native else self.app.messages
+                results = []
+                for msg in reversed(messages):
+                    if msg.get('role') == 'user':
+                        break
+                    if msg.get('role') == 'tool' and msg.get('tool_call_id'):
+                        results.append(dict(call=msg['tool_call_id'], output=msg.get('content') or ''))
+                state = dict(busy=False, pending=[])
+                try:
+                    self.save()
+                except OSError:
+                    state['warning'] = '用量未保存，请检查数据目录权限和空间'
+                write(event=dict(type='turn_end', reason='aborted' if self.stopping else reason),
+                      state=state, results=results)
 
     def action(self, req):
         kind = req['kind']
