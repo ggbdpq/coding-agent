@@ -5,7 +5,7 @@ import { Btn, Icon, edge, hint, hover, ink, line, muted, shortcut, soft, surface
 
 export const groups=[
   ["偏好设置",[
-    ["通用","settings","运行后端 TypeScript Go 工作目录 执行权限 发送快捷键 启动 侧栏"],
+    ["通用","settings","运行后端 TypeScript Go Python Rust C# CSharp 工作目录 执行权限 发送快捷键 启动 侧栏"],
     ["外观","sun","主题 深色 浅色 系统 对话字号 宽度 会话时间 快捷任务 上次任务"],
     ["个性化","edit","自定义 快捷任务 提示词 模板 草稿"],
     ["快捷键","keyboard","键盘 搜索会话 换行 发送"]

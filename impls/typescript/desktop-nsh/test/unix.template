@@ -1,0 +1,40 @@
+import { open, test, expect } from "nsh/test";
+
+// 每对后端双向切换；只有收到真实服务握手与偏好回执后才截屏。
+test("五后端原生切换与草稿隔离",async()=>{
+  const app=await open("./Dev.tsx",{network:"live",width:1160,height:780});
+  try {
+    const names=["TypeScript","Go","Python","Rust","C#"];
+    const files=["typescript","go","python","rust","csharp"];
+    const route=[0,1,2,3,4,0,2,4,1,3,0,3,2,1,4,2,0,4,3,1,0];
+    for(const [i,n] of route.entries()) {
+      const name=names[n];
+      if(i) await app.press("id:choose-"+name);
+      await app.waitFor("id:backend-"+name,{timeout:18000});
+      await app.waitUntil(()=>app.storage().backend===name);
+      expect(app.value("id:draft")).toBe(i>=5?name:"");
+      if(i<5) { await app.type("id:draft",name); expect(app.value("id:draft")).toBe(name); }
+      await app.press("id:open-settings");
+      await app.waitUntil(()=>app.enabled("id:choose-Go"));
+      expect(app.shows("id:choose-Rust")).toBe(true);
+      expect(app.shows("id:choose-C#")).toBe(true);
+      if(i<5 || i===20) await app.screenshot(i===20?"return.png":files[n]+".png");
+      console.log("已握手",name);
+    }
+    for (const [name,code,file] of [["Rust","rcode","rust-tools"],["C#","ccode","csharp-tools"],["Python","pcode","tools"]]) {
+      await app.press("id:choose-"+name);
+      await app.waitFor("id:backend-"+name,{timeout:18000});
+      await app.clear("id:draft");
+      await app.type("id:draft","/tools");
+      await app.press("id:send");
+      await app.waitUntil(()=>app.texts().some(t=>t.includes(code+" ") && t.includes("read")));
+      await app.screenshot(file+".png");
+      console.log(name,"已执行 /tools");
+      await app.press("id:open-settings");
+      await app.waitUntil(()=>app.enabled("id:choose-Go"));
+    }
+  } finally {
+    try { await app.window("main").pressClose(); }
+    catch (error) { if (!(error instanceof Error && error.message==="the host left")) throw error; }
+  }
+},180000);

@@ -40,7 +40,8 @@ export interface RuntimeClient {
   reserve(step: "prepare" | "cancel"): Promise<void>;
   close(): void;
 }
-export type Backend = "TypeScript" | "Go";
+export const backends = ["TypeScript","Go","Python","Rust","C#"] as const;
+export type Backend = typeof backends[number];
 export type Launcher = (backend:Backend, publish:Publish, fail:(message:string)=>void)=>RuntimeClient;
 export type Publish = (state: State) => void;
 export function initial(): State {

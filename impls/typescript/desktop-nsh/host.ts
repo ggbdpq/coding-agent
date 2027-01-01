@@ -1,4 +1,5 @@
 import process from "process";
+import { startPipe } from "./pcode.ts";
 import { watch } from "./lifetime.ts";
 import { connect } from "./tcode.ts";
 import type { Backend, Publish, RuntimeClient } from "./runtime.ts";
@@ -11,8 +12,8 @@ export function start(script:string, go:string, backend:Backend, publish:Publish
     fail(message);
   }
   async function launch() {
-    // NSH 仅从 PATH 中的绝对目录解析 node.exe，显式扩展名排除 node.com。
-    const executable = process.env.TCODE_NSH_NODE || "node.exe";
+    // 开发使用清单中的绝对路径；Unix 发行包自带 Node，Windows 保留 node.exe。
+    const executable = process.env.TCODE_NSH_NODE || (process.platform==="windows"?"node.exe":"asset:/backend/node");
     if (backend === "TypeScript") {
       const node = "请将 Node 24.21 或更新的 24.x 版本置于 PATH 首位，或改选 Go";
       let version;
@@ -23,6 +24,10 @@ export function start(script:string, go:string, backend:Backend, publish:Publish
       if (version.code !== 0 || !match || Number(match[1]) < 21) return failed(node);
     }
     try {
+      if (backend!=="Go" && backend!=="TypeScript") {
+        client=startPipe(backend,publish,failed);
+        return;
+      }
       // 使用默认应用数据目录作为 cwd，项目只由后端选定。
       const child = backend === "Go"
         ? process.spawn(go, ["web","--desktop"], {lines:true})

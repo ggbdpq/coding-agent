@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, keymap, List, Scroll, setColorScheme, signal, Storage, Text, View, type InputRef, type ListRef, type ScrollRef } from "nsh";
 import { Button, Dialog, Input, Menu, MenuItem, Select, Tooltip } from "nsh/base";
 import { Application, titleBar, Window } from "nsh/desktop";
-import type { Backend, Launcher, Prompt, State } from "./runtime";
+import { backends, type Launcher, type Prompt, type State } from "./runtime";
 import { controller, empty } from "./switch";
 import { Brand, Btn, Icon, ThemePreview, dark, edge, font, hint, hover, ink, line, mac, muted, os, selected, shortcut, soft, surface } from "./Studio";
 import { conversation, Message, Trace, trajectory } from "./Conversation";
@@ -27,6 +27,7 @@ export function Workbench(props:{start:Launcher}) {
   const confirm = signal(false), rename = signal(false);
 
   const endpoint = signal(""), model = signal(""), protocol = signal("auto"), limit = signal(""), key = signal("");
+  const folder=signal<string|null>(null);
   const editing=signal<{workspace:string; id:string} | null>(null), archivesOpen=signal(false);
   const title = signal(""), away = signal(false);
   const narrow=signal(false), short=signal(false), collapsed=signal(false), drawer=signal(false), query=signal("");
@@ -52,9 +53,8 @@ export function Workbench(props:{start:Launcher}) {
   let list:ListRef | undefined, composing = false, compositionEnd = -Infinity;
   const unavailable = computed(()=>!state().online || view().writing || view().preparing);
   const fixed = computed(()=>unavailable() || state().busy || !!state().pending.length || !!state().queued || !!view().target);
-  const rows = computed(()=>state().rows);
-
-  const fresh=computed(()=>!rows().length && !state().pending.length && !state().busy);
+  const isBlank=(s:State)=>!s.rows.length && !s.pending.length && !s.busy;
+  const fresh=computed(()=>isBlank(state()));
   const breadcrumb=computed(()=>!fresh() && !rename() && width()-(sidebar()?rail():0)>=800);
   const entries=computed(()=>conversation(state()));
   // 只记录用户反转过的工具行；切换会话或展开偏好后重新采用默认值。
@@ -80,10 +80,14 @@ export function Workbench(props:{start:Launcher}) {
       pinExpanded.set(null);
     }
     if (changed) {
-      if (activeSession && draft()) drafts.set(activeSession,draft());
-      else drafts.delete(activeSession);
+      // 后端重启会为未发送过的新会话重新分配 ID。仅跨后端交接时按项目暂存这份草稿。
+      const saveKey=!next.active && fresh()?JSON.stringify([view().active,state().project]):activeSession;
+      if (activeSession && draft()) drafts.set(saveKey,draft());
+      else drafts.delete(saveKey);
+      const loadKey=!activeSession && isBlank(next.state)?JSON.stringify([next.active,next.state.project]):session;
+      draft.set(drafts.get(loadKey) ?? drafts.get(session) ?? "");
+      drafts.delete(loadKey);
       activeSession = session;
-      draft.set(drafts.get(session) ?? "");
       rename.set(false);
       editing.set(null);
       tabSeen.set(false);
@@ -104,6 +108,7 @@ export function Workbench(props:{start:Launcher}) {
     if (next.state.busy || !next.state.online || next.target) permissions.set(false);
     if (!next.active) {
       page.set(null);
+      folder.set(null);
       key.set("");
       endpoint.set("");
       model.set("");
@@ -122,7 +127,7 @@ export function Workbench(props:{start:Launcher}) {
     collapsed.set(saved.startCollapsed);
     if (raw) setColorScheme(saved.theme);
   },()=>storageError.set(true));
-  void Storage.getItem("backend").then(last=>choose(last==="Go"?"Go":"TypeScript"),
+  void Storage.getItem("backend").then(last=>choose(backends.find(b=>b===last) ?? "TypeScript"),
     ()=>{ storageError.set(true); choose("TypeScript"); });
   function updatePrefs(patch:Partial<typeof defaults>) {
     const next={...prefs(),...patch};
@@ -236,14 +241,23 @@ export function Workbench(props:{start:Launcher}) {
   const pinned=computed(()=>marked().filter(s=>s.pinned && !s.archived).sort((a,b)=>(b.mtime??0)-(a.mtime??0)));
   const pinsOpen=computed(()=>pinExpanded()??(pinned().length>0));
   const activeProject = computed(()=>projects().find(p=>p.path===state().project)?.name);
-  const modal=computed(()=>!!editing() || !!page() || files());
-  const canEdit=computed(()=>!fixed() && state().ready);
+  const modal=computed(()=>folder()!==null || !!editing() || !!page() || files());
+  const pipeBackend=computed(()=>["Python","Rust","C#"].includes(view().active ?? ""));
+  const canEdit=computed(()=>!fixed() && (state().ready || (pipeBackend() && !!state().project)));
   const canNew = computed(()=>canEdit() && !modal());
 
+  function pickProject() {
+    if (pipeBackend()) folder.set(state().project);
+    else void act({kind:"pick"});
+  }
+  async function openFolder() {
+    const path=folder()?.trim();
+    if (path && !fixed() && await act({kind:"project",path})) folder.set(null);
+  }
   function ProjectPicker() {
     return <View class="max-w-full items-center">
       {!projects().length ?
-        <Btn id="project-picker" label="选择项目" icon="folder" disabled={fixed()} run={()=>void act({kind:"pick"})}/>:
+        <Btn id="project-picker" label="选择项目" icon="folder" disabled={fixed()} run={pickProject}/>:
         <Select testID="project-picker" accessibilityLabel="切换项目" disabled={fixed()}
           value={state().project || null}
           items={[...projects().map(p=>({value:p.path,title:p.name,disabled:!p.available})),{value:"pick",title:"打开其他目录…"}]}
@@ -256,7 +270,7 @@ export function Workbench(props:{start:Launcher}) {
           </View>}
           onChange={({value})=>{
             if (!value || fixed() || value===state().project) return;
-            void act(value==="pick"?{kind:"pick"}:{kind:"project",path:value});
+            if (value==="pick") pickProject(); else void act({kind:"project",path:value});
           }}/>}
     </View>;
   }
@@ -334,6 +348,7 @@ export function Workbench(props:{start:Launcher}) {
   function escape() {
     if (composing) return;
     if (confirm()) confirm.set(false);
+    else if (folder()!==null) folder.set(null);
     else if (editing()) editing.set(null);
     else if (files()) files.set(false);
     else if (page() && (prefSearch() || changedOnly())) clearFind();
@@ -442,19 +457,23 @@ export function Workbench(props:{start:Launcher}) {
   function General() {
     const control="h-[34px] border px-3 "+edge;
     return <View>
-      <SettingRow compact={short()} title="运行后端" detail="两个后端分别保存模型配置和会话。">
+      <View class={"border-t gap-2 "+line+(short()?" py-2":" py-4")}>
+        <View class="flex-row items-center gap-3">
+          <Text class={"text-sm font-medium "+ink}>运行后端</Text>
+          <Text class={"text-[13px] "+muted}>各后端独立管理模型和会话。</Text>
+        </View>
         <View class={"flex-row p-[3px] rounded-[10px] "+soft}>
-          {(["TypeScript","Go"] as Backend[]).map(b=>
+          {backends.map(b=>
             <Button testID={"choose-"+b} accessibilityLabel={b} accessibilityState={{selected:view().active===b}}
               disabled={fixed() && !view().failed}
-              class={"h-[31px] px-4 rounded-[8px] flex-row items-center justify-center gap-[5px] disabled:opacity-50 focus-visible:ring-2 "+
+              class={"flex-1 h-[31px] rounded-[8px] flex-row items-center justify-center gap-[5px] disabled:opacity-50 focus-visible:ring-2 "+
                 (view().active===b?"shadow-sm "+surface:hover)}
               onPress={()=>{if(view().active!==b){leaveSettings();choose(b)}}}>
-              {view().active===b && <Icon name="check" tone="ink" size={14}/>}
+              {view().active===b && width()>560 && <Icon name="check" tone="ink" size={14}/>}
               <Text class={"text-[13px] "+(view().active===b?"font-medium "+ink:muted)}>{b}</Text>
             </Button>)}
         </View>
-      </SettingRow>
+      </View>
       {!!busyReason() && view().active && <View class={"flex-row rounded-lg items-center px-3 py-1 mb-3 "+soft}>
         <Text class={"flex-1 text-xs "+warning}>{busyReason()}</Text>
         {(state().busy || !!pending().length) && <Btn label="返回任务" icon="back" run={()=>{leaveSettings();task()}}/>}
@@ -463,7 +482,7 @@ export function Workbench(props:{start:Launcher}) {
         <Btn label="管理模型" endIcon="next" size={14} extra={control} disabled={fixed()} run={openSettings}/>
       </SettingRow>
       <SettingRow compact={short()} title="工作目录" detail={state().project || "尚未选择项目"}>
-        <Btn label="选择项目" icon="folder" size={16} extra={control} disabled={fixed()} run={()=>{leaveSettings();void act({kind:"pick"})}}/>
+        <Btn label="选择项目" icon="folder" size={16} extra={control} disabled={fixed()} run={()=>{leaveSettings();pickProject()}}/>
       </SettingRow>
       {state().yolo!=null && <SettingRow compact={short()} title="执行权限" detail={fixed()?"任务结束后可修改":"在对话中调整，下一次发送时生效。"}>
         <Btn label={mode()} icon="shield" size={16} extra={control} disabled={fixed()} run={managePermissions}/>
@@ -537,7 +556,7 @@ export function Workbench(props:{start:Launcher}) {
       <Text class={caption}>密钥 · 更换端点须重新填写</Text>
       <Input testID="key" accessibilityLabel="API Key" masked autoComplete="off" class={field} value={key()} onChange={e=>key.set(e.value)}
         placeholder={state().hasKey?"已保存，留空沿用":"输入 API Key"}/>
-      <Text class={"text-xs "+warning}>{os==="windows"?"Windows 默认使用当前用户的 DPAPI 保护新密钥。旧配置或显式关闭保护时仍可能保留明文。":"密钥由当前后端保存。请勿共享数据目录或将配置提交到仓库。"}</Text>
+      <Text class={"text-xs "+warning}>{pipeBackend()?view().active+" 密钥仅保留在当前进程，切换后端或退出后需重新填写。":os==="windows"?"Windows 默认使用当前用户的 DPAPI 保护新密钥。旧配置或显式关闭保护时仍可能保留明文。":"密钥由当前后端保存。请勿共享数据目录或将配置提交到仓库。"}</Text>
       <View class="flex-row gap-2 justify-end pt-3">
         <Btn label="取消" extra="px-4" run={leaveSettings}/>
         <Btn label="保存配置" extra="px-4" primary disabled={fixed()} run={()=>void save()}/>
@@ -658,7 +677,7 @@ export function Workbench(props:{start:Launcher}) {
                 page()==="工具与权限"?<Tools prefs={prefs()} update={updatePrefs} state={state()} mode={mode()} disabled={fixed()} manage={managePermissions}/>:
                 page()==="用量统计"?<Usage state={state()} backend={view().active||"未连接"}/>:
                 page()==="项目管理"?<Projects prefs={prefs()} update={updatePrefs} state={state()} disabled={fixed()}
-                  pick={()=>{leaveSettings();void act({kind:"pick"})}}
+                  pick={()=>{leaveSettings();pickProject()}}
                   open={async path=>{if(!fixed() && await act({kind:"project",path}))leaveSettings()}}/>:
                 page()==="会话管理"?<Sessions state={state()} disabled={!canEdit()} pin={pin} archive={archive}/>:<Shortcuts/>}
             </View>
@@ -711,7 +730,7 @@ export function Workbench(props:{start:Launcher}) {
               <View class="flex-row items-center pr-1">
                 <Btn id="projects-toggle" label="项目" expanded={!projectsFolded()} left extra="flex-1" text={groupTitle}
                   run={()=>projectsFolded.set(!projectsFolded())}/>
-                <Btn icon="plus" label="选择项目目录" compact extra="w-7 h-7" run={()=>void act({kind:"pick"})} disabled={fixed()}/>
+                <Btn icon="plus" label="选择项目目录" compact extra="w-7 h-7" run={pickProject} disabled={fixed()}/>
               </View>
               {!projectsFolded() && projects().map((project,index)=>(!prefs().hideOffline || project.available || project.path===state().project) && <Project project={project} index={index}/>)}
             </View>}
@@ -759,7 +778,7 @@ export function Workbench(props:{start:Launcher}) {
               <Btn label="保存标题" disabled={!title().trim() || fixed()} icon="check" compact run={changeTitle}/>
             </View>:<View class="shrink min-w-0">
               <Btn id="rename" label={state().title||"新会话"} tip={(state().title||"新会话")+" · 重命名"} endIcon={fresh()?undefined:"edit"} size={14} text={"text-sm font-semibold "+ink}
-                disabled={fixed()||!state().ready} extra="px-[5px] disabled:opacity-100" run={changeTitle}/>
+                disabled={!canEdit()} extra="px-[5px] disabled:opacity-100" run={changeTitle}/>
             </View>}
           </View>
           {!fresh() && <View class={"flex-row gap-px rounded-[10px] p-[3px] mr-1 "+soft}>
@@ -921,26 +940,33 @@ export function Workbench(props:{start:Launcher}) {
         <View testID="footer" class={"flex-row items-center justify-between self-center w-full "+(fresh()?"px-[23px] ":tight()?"px-4 ":"px-8 ")+(short()?"h-[30px]":"h-[38px]")} style={{maxWidth:fresh()?undefined:chatWidth()}}>
           <View class="shrink min-w-0">
             {!fresh() && <Btn icon="folder" size={14} label={activeProject() || "打开项目"} tip={state().project || "选择项目目录"}
-              text={"text-xs "+hint} disabled={fixed()} run={()=>state().project?openFiles():void act({kind:"pick"})}/>}
+              text={"text-xs "+hint} disabled={fixed()} run={()=>state().project?openFiles():pickProject()}/>}
           </View>
           <View testID={"backend-"+view().active} class="flex-row items-center">
             <View class={"w-[6px] h-[6px] rounded-full "+(!state().online?"bg-zinc-400":state().busy||!state().ready?"bg-[#e28a39]":"bg-[#25a575]")}/>
             {view().active && !tight() && <Text class={"ml-[6px] text-xs "+hint}>{view().active}</Text>}
             <Btn id="info" label={status()} tip="连接状态与诊断" text={"text-xs "+(state().busy || !state().ready?warning:hint)}
-              run={()=>!state().project && !fixed()?void act({kind:"pick"}):!state().ready && !fixed()?openSettings():diagnostics.set(!diagnostics())}/>
+              run={()=>!state().project && !fixed()?pickProject():!state().ready && !fixed()?openSettings():diagnostics.set(!diagnostics())}/>
           </View>
         </View>
       </View>
       {!!page() && <Preferences/>}
-      {(editing() || files()) && <View class="absolute inset-0 items-center justify-center" style={{zIndex:15,backgroundColor:dark()?"#00000077":"#10121640",backdropFilter:dark()?undefined:"blur(3px)"}}>
+      {(folder()!==null || editing() || files()) && <View class="absolute inset-0 items-center justify-center" style={{zIndex:15,backgroundColor:dark()?"#00000077":"#10121640",backdropFilter:dark()?undefined:"blur(3px)"}}>
         <View class={"rounded-[19px] border px-[22px] pt-[19px] pb-[21px] w-full "+line+" "+surface}
           style={{maxWidth:files()?Math.min(width()-40,620):460,maxHeight:height()*.86,boxShadow:"0 14px 48px -9px #0e152126, 0 2px 10px #0e15210c"}}>
           <View class="flex-row items-center mb-[14px]">
-            <Text class={"flex-1 font-semibold text-[17px] "+ink}>{editing()?"重命名会话":"项目文件"}</Text>
+            <Text class={"flex-1 font-semibold text-[17px] "+ink}>{folder()!==null?"打开 "+view().active+" 项目":editing()?"重命名会话":"项目文件"}</Text>
             <Btn icon="close" compact label="关闭" run={escape}/>
           </View>
           {!!view().error && <Text class="text-red-700 dark:text-red-300 py-2">{view().error}</Text>}
-          {editing()?<View class="gap-4">
+          {folder()!==null?<View class="gap-4">
+            <Input testID="python-folder" accessibilityLabel="项目绝对路径" placeholder="输入项目目录的绝对路径" autoFocus selectTextOnFocus
+              class={field} value={folder()??""} onChange={e=>folder.set(e.value)} onSubmit={()=>void openFolder()}/>
+            <View class="flex-row gap-2 justify-end">
+              <Btn label="取消" extra="px-4" run={escape}/>
+              <Btn label="打开项目" primary extra="px-4" disabled={!folder()?.trim() || fixed()} run={()=>void openFolder()}/>
+            </View>
+          </View>:editing()?<View class="gap-4">
             <Input testID="thread-title" accessibilityLabel="会话标题" autoFocus selectTextOnFocus maxLength={100}
               class={field} value={title()} onChange={e=>title.set(e.value)} onSubmit={()=>void saveTitle()}/>
             <View class="flex-row gap-2 justify-end">

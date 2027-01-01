@@ -1,4 +1,8 @@
+param([switch]$Test)
 $ErrorActionPreference = 'Stop'
+$oldPython = $env:PCODE_NSH_PYTHON
+$oldEntry = $env:PCODE_NSH_CLI
+$oldData = @($env:TCODE_DATA_DIR,$env:GCODE_DATA_DIR,$env:PCODE_DATA_DIR,$env:RCODE_DATA_DIR,$env:CCODE_DATA_DIR)
 $oldCli = $env:TCODE_NSH_CLI
 $oldGo = $env:GCODE_NSH_CLI
 $oldNode = $env:TCODE_NSH_NODE
@@ -14,11 +18,45 @@ try {
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath "$PSScriptRoot/nsh.json" | ConvertFrom-Json
     $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $env:TCODE_NSH_NODE = if ($node) { $node.Source } else { 'node.exe' }
-    $manifest.capabilities.process.execute = @($env:TCODE_NSH_NODE,$env:GCODE_NSH_CLI)
+    $env:PCODE_NSH_PYTHON = & "$PSScriptRoot/python313.ps1"
+    & $env:PCODE_NSH_PYTHON -I -B -S "$PSScriptRoot/build_native.py" $dev.FullName
+    if ($LASTEXITCODE) { throw "Native backend build failed ($LASTEXITCODE)" }
+    $env:PCODE_NSH_CLI = Join-Path $stage 'pcode_nsh.py'
+    $manifest.capabilities.process.env += @('PCODE_NSH_PYTHON','PCODE_NSH_CLI','PCODE_DATA_DIR','RCODE_DATA_DIR','CCODE_DATA_DIR')
+    $manifest.capabilities.process.execute = @($env:TCODE_NSH_NODE,$env:GCODE_NSH_CLI,$env:PCODE_NSH_PYTHON,(Join-Path $stage 'rcode.exe'),(Join-Path $stage 'ccode/ccode.exe'))
+    if ($Test) {
+        $manifest.id += '.test'
+        $manifest | Add-Member -NotePropertyName entry -NotePropertyValue 'Dev.tsx'
+        $env:TCODE_DATA_DIR = Join-Path $stage 'ts-data'
+        $env:GCODE_DATA_DIR = Join-Path $stage 'go-data'
+        $env:PCODE_DATA_DIR = Join-Path $stage 'py-data'
+        $env:RCODE_DATA_DIR = Join-Path $stage 'rs-data'
+        $env:CCODE_DATA_DIR = Join-Path $stage 'cs-data'
+        $workspace = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
+        foreach ($data in @($env:TCODE_DATA_DIR,$env:GCODE_DATA_DIR,$env:PCODE_DATA_DIR,$env:RCODE_DATA_DIR,$env:CCODE_DATA_DIR)) {
+            $null = New-Item -ItemType Directory -Path $data
+            $path = if ($data -eq $env:PCODE_DATA_DIR) { (Resolve-Path -LiteralPath "$PSScriptRoot/../../python").Path } else { $workspace }
+            [IO.File]::WriteAllText("$data/config.json", (@{workspace=$path} | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+        }
+        Copy-Item -LiteralPath "$PSScriptRoot/test/unix.template" -Destination "$stage/Live.test.tsx"
+    }
     [IO.File]::WriteAllText("$stage/nsh.json", ($manifest | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-    nsh run "$stage/Dev.tsx" --target windows --release
+    if ($Test) {
+        Push-Location $stage
+        try {
+            nsh test Live.test.tsx --target windows --verbose
+            if ($LASTEXITCODE) { throw "nsh test failed ($LASTEXITCODE)" }
+            $out = New-Item -ItemType Directory -Force -Path "$PSScriptRoot/.nsh/windows"
+            Copy-Item -Path "$stage/*.png" -Destination $out.FullName
+        } finally { Pop-Location }
+    } else {
+        nsh run "$stage/Dev.tsx" --target windows --release
+    }
     exit $LASTEXITCODE
 } finally {
+    $env:PCODE_NSH_PYTHON = $oldPython
+    $env:PCODE_NSH_CLI = $oldEntry
+    $env:TCODE_DATA_DIR,$env:GCODE_DATA_DIR,$env:PCODE_DATA_DIR,$env:RCODE_DATA_DIR,$env:CCODE_DATA_DIR = $oldData
     $env:TCODE_NSH_CLI = $oldCli
     $env:GCODE_NSH_CLI = $oldGo
     $env:TCODE_NSH_NODE = $oldNode

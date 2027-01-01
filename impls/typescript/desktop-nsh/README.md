@@ -1,16 +1,26 @@
-# Tcode 原生工作台（Windows 10）
+# Tcode 原生工作台（macOS、Linux、Windows）
 
-首装默认 TypeScript，在「设置 → 通用 → 运行后端」切换 Go。TypeScript 需要本机 Node **>=24.21.0 且 <25**。便携包自带 gcode.exe，没有 Node 时仍可从设置选 Go。构建需 Go 1.26、NSH 0.11.1、Windows x64 运行时，测试还需要 Node 24。请避免多个进程同时写入同一个后端的数据目录。
+首装默认 TypeScript，在「设置 → 通用 → 运行后端」切换 TypeScript、Go、Python、Rust 或 C#。所有平台均将 rcode 和自包含的 ccode 随包分发，无需用户另装 .NET。macOS、Linux 包自带 Node、gcode 和 CPython 3.13，Windows 便携包自带 gcode.exe 和 CPython 3.13，使用 TypeScript 时另需本机 Node **>=24.21.0 且 <25**。构建使用 Go 1.26、NSH 0.11.1 和对应系统的运行时。请避免多个进程同时写入同一个后端的数据目录。
 
-**凭证提醒**　Windows 新保存的密钥默认由各自后端使用当前用户的 DPAPI 保护。TypeScript 通过系统 Windows PowerShell 调用，见 [keyring.ts](../src/kernel/keyring.ts)。旧明文配置可继续读取，不自动迁移。显式关闭密钥库会写入明文，仅供临时目录中的隔离测试。不要分享数据目录或把配置纳入项目。
+**凭证提醒**　Windows 的 TypeScript 和 Go 新保存的密钥默认由各自后端使用当前用户的 DPAPI 保护。TypeScript 通过系统 Windows PowerShell 调用，见 [keyring.ts](../src/kernel/keyring.ts)。旧明文配置可继续读取，不自动迁移。显式关闭密钥库会写入明文，仅供临时目录中的隔离测试。不要分享数据目录或把配置纳入项目。
 
 `GCODE_KEYSTORE=off` 和 `TCODE_KEYSTORE=off` 只用于隔离测试。两端独立使用 `GCODE_DATA_DIR`、`TCODE_DATA_DIR`，默认对应用户目录下的 `.gcode`、`.tcode`。切到另一端需单独选择项目和配置模型，共享项目里的真实文件。会话、用量、自动化、授权与密钥不迁移。非活动端暂停调度。
 
+## Python、Rust 和 C# 后端
+
+桌面壳 [pcode_nsh.py](pcode_nsh.py) 使用仓库原有的 pcode 插件、会话存储、审批闸门和运行循环，走独占进程管道，不开放 HTTP 端口。目录默认为 `~/.pcode/desktop`，可用 `PCODE_DATA_DIR` 指定独立位置，不读取或迁移 CLI 的密钥和会话。点“选择项目”后填写现有目录的绝对路径。用 `/tools` 可在不连接模型的情况下核对工具，`/help` 查看命令。
+
+[build_native.py](build_native.py) 在临时目录装配原有 Rust 和 C# 源码，仅用 [rcode.rs](rcode.rs) 和 [ccode.cs](ccode.cs) 替换临时副本中的 CLI 入口。构建机还需同架构 Rust/Cargo（建议 1.96 或更新）、系统链接器和 .NET 8 SDK。首次构建按 Cargo.lock 下载依赖并恢复 .NET 运行时包。Linux 上运行 C# 需 ICU（Debian 13 为 libicu76）。
+
+Rust / C# 共用 Python 桌面壳管理项目和会话。壳只从自身目录启动固定的 rcode 或 ccode/ccode（Windows 加 .exe），读取各自真实插件注册表后才确认上线。推理、工具执行和审批来自对应的原生内核，不回退到 Python 推理。数据目录分别为 `~/.rcode/desktop`、`~/.ccode/desktop`，可分别用 `RCODE_DATA_DIR`、`CCODE_DATA_DIR` 覆盖；不要指向同一目录。停止原生任务会终止对应工作进程，下一轮重新握手，不会重放请求。
+
+模型参数、项目、会话和固定/归档状态独立保存。这三个后端的 API Key 只保留在当前进程，切回后需重填；请使用 HTTPS 或本机回环地址。写操作逐次审批；Python 停止是协作式的，阻塞调用可能要等到返回。这三个后端暂不提供自动化、排队、Git 差异撤销或免审批模式。以下双后端的具体功能与历史测试记录仅适用于 TypeScript 和 Go。
+
 ## 工作台 0.3.0
 
-NSH 三端共用页面。macOS 由系统绘制窗口按钮，使用 ⌘（例如 ⌘K 搜索、⌘, 设置），Linux 保留桌面原生标题栏并加宽会话树，Windows 和 Linux 使用 Ctrl。侧栏收起时，顶栏可直接搜索或新建会话。从顶栏搜索后按 Esc 返回原布局。这里仅指界面；下文的启动、打包和后端可执行文件仍针对 Windows。
+NSH 三端共用页面。macOS 由系统绘制窗口按钮，使用 ⌘（例如 ⌘K 搜索、⌘, 设置），Linux 保留桌面原生标题栏并加宽会话树，Windows 和 Linux 使用 Ctrl。侧栏收起时，顶栏可直接搜索或新建会话。从顶栏搜索后按 Esc 返回原布局。切换后端期间，未发送的新会话草稿按后端和项目临时保留，关闭应用后不保留。
 
-首次启动使用 TypeScript。升级沿用上次成功连接的后端。Ctrl+J 或 Ctrl+N 新建会话，Ctrl+K 搜索，Ctrl+B 收起或展开侧栏，Ctrl+, 打开设置。客户区宽度不超过 840 时，左上角按钮打开抽屉。点顶栏「轨迹」查看工具执行，从「查看差异」返回原消息。右下角显示连接和任务状态。「设置 → 外观」可调整主题、字号、对话宽度、侧栏时间和新会话提示。外观及「通用」里的发送快捷键在本机保存，两端共用。恢复默认只重置外观。
+首次启动使用 TypeScript。升级沿用上次成功连接的后端。Ctrl+J 或 Ctrl+N 新建会话，Ctrl+K 搜索，Ctrl+B 收起或展开侧栏，Ctrl+, 打开设置。客户区宽度不超过 840 时，左上角按钮打开抽屉。点顶栏「轨迹」查看工具执行，从「查看差异」返回原消息。右下角显示连接和任务状态。「设置 → 外观」可调整主题、字号、对话宽度、侧栏时间和新会话提示。外观及「通用」里的发送快捷键在本机保存，三个后端共用。恢复默认只重置外观。
 
 点项目名只展开或收起会话，点会话才切换。鼠标移到项目行可新建会话；移到会话行，点时间位置的「…」可固定、重命名或归档。固定的会话集中显示在「项目」上方的「已固定」分组，按最近活动排序，并标明所属项目。点「… → 取消固定」放回原项目。搜索仍包含固定会话。展开「已归档」，点「恢复」会保留此前的固定状态。归档当前会话时右侧保持打开，也可直接点「恢复会话」。两端各自保存标题、固定和归档状态，不删除消息。
 
@@ -18,9 +28,24 @@ NSH 三端共用页面。macOS 由系统绘制窗口按钮，使用 ⌘（例如
 
 点停止后先等服务恢复空闲，再核对项目文件。已开始的命令可能在终止前写入。撤销排队与停止当前轮分开操作。
 
-## 启动
+## macOS 与 Linux 启动、打包
 
-以下命令在本目录使用 PowerShell 7 运行。检查 `node -v`，确保 PATH 中排第一的是符合要求的版本。本次机器默认 Node 26.12.1，当前会话可这样切到已安装的 24.x。
+在目标系统上安装同架构 NSH 0.11.1（保留相邻 runtime 目录）、Go 1.26 和官方 Node 24 二进制发行包（>=24.21.0、<25，保留 bin 同级的 LICENSE）。另需可重定位的 CPython 3.13（macOS 实测 uv 的独立发行版，Linux 实测 Debian 13 系统包），将上述命令和 `python3.13` 加入 PATH。在本目录执行：
+
+```sh
+node unix.mjs run      # 开发启动；使用本机 Node 和当次构建的 gcode
+node unix.mjs test     # 真实窗口、验证五后端 20 个方向切换、草稿和三个管道后端的 /tools，不调用模型
+node unix.mjs package  # 打包当前系统与架构，不跨平台编译
+```
+
+- macOS：打开 `.nsh/macos/Tcode.app`。仅本机临时签名，未公证。
+- Linux：需要 GTK 4 和图形会话。解压 `.nsh/linux/Tcode.tar.gz`，保留整个目录，运行 `./Tcode/Tcode`。无桌面的 GTK 验证可用 `dbus-run-session -- xvfb-run -a node unix.mjs test`。
+- test 在临时数据目录中使用当前 TypeScript 和 Python 项目，不读写日常后端配置。握手、偏好和草稿断言通过后，截图位于 `.nsh/macos/` 或 `.nsh/linux/` 下的 `typescript.png`、`go.png`、`python.png`、`rust.png`、`csharp.png`、`return.png`、`tools.png`、`rust-tools.png`、`csharp-tools.png`。未配置模型时可以切换后端，不能发起推理。
+- 打包仅带入 CLI、运行时及资源，不带本机数据。临时清单只授权开发用的五个绝对执行路径；发行包在自身资源中找五个程序，不依赖终端 PATH。Windows 入口仍使用下方 PowerShell 脚本。
+
+## Windows 启动
+
+以下命令在本目录使用 PowerShell 7 运行。构建需同架构 CPython 3.13 完整安装版（支持 `python3.13.exe` 或 `py -3.13`；也可将 `PCODE_NSH_PYTHON` 指向该解释器的绝对路径）。检查 `node -v`，确保 PATH 中排第一的是符合要求的版本。本次机器默认 Node 26.12.1，当前会话可这样切到已安装的 24.x。
 
 ```powershell
 $node24 = Get-Command node.exe -All | Where-Object { $_.Version.Major -eq 24 -and $_.Version.Minor -ge 21 } | Select-Object -First 1
@@ -41,20 +66,21 @@ node -v
 $cli = Join-Path $env:TEMP 'tcode-nsh-0111\cli\nsh\bin'
 if (Test-Path -LiteralPath "$cli/nsh.exe") { $env:PATH = "$cli;$env:PATH" }
 nsh -V
+.\run.ps1 -Test  # 真实 Win32 窗口，五后端切换及 /tools，截图在 .nsh/windows/
 .\run.ps1
 ```
 
 按 Ctrl+, 打开设置，Ctrl+F 聚焦搜索框。例如搜“字号”可直接修改并预览，搜“归档”后回车可进入会话管理。点「已修改」只看偏离默认值的本地偏好，点行尾还原图标可单独复位，不改模板、模型或权限。Esc 先退出搜索或筛选，再关闭设置。
 
-- 「个性化」可编辑四个快捷任务的名称和提示词，逐项保存。自定义任务只填入草稿，不会自动发送。模板以普通本地偏好保存，两端共用，不要写入密钥。
+- 「个性化」可编辑四个快捷任务的名称和提示词，逐项保存。自定义任务只填入草稿，不会自动发送。模板以普通本地偏好保存，三个后端共用，不要写入密钥。
 - 「项目管理」支持按路径查找和切换项目、隐藏不可用项目、调整侧栏每个项目默认显示的会话数。「会话管理」可跨项目搜索、固定、取消固定、归档和恢复，不会跳离当前会话。
 - 「工具与权限」展示当前后端上报的工具和命令，可设置默认展开工具结果。调整审批仍须回到对话确认。「用量统计」显示当前会话累计输入和输出 Token，不是账户额度或上下文占用。
 
 首次使用点左栏「项目」旁的加号，再打开「模型设置」，填写端点、模型、协议、上下文和密钥。换端点要重填密钥。默认 Enter 发送，Shift+Enter 换行。切换到 Ctrl+Enter 发送后，单按 Enter 换行。执行中可排队一条，取消排队不停止当前轮。断线后等「已连接」，先看消息和队列再决定是否重发。
 
-开发脚本从自身目录解析 CLI，在独立目录编译 Go 并为本次运行的绝对路径授权。打包入口使用 `asset:/backend/bin/tcode.js` 和 `asset:/backend/gcode.exe`。Node 从宿主 PATH 的绝对目录解析 `node.exe`，请将可信的 Node 24 放在首位。启动参数为数组。子进程只继承 NSH 基础环境和清单授权的变量。
+开发脚本从自身目录解析 CLI，在独立目录编译 Go、Rust 和 C# 并为本次运行的绝对路径授权。打包入口使用 `asset:/backend/bin/tcode.js` 、`asset:/backend/gcode.exe` 和 `asset:/backend/python/python3.13.exe`。Node 从宿主 PATH 的绝对目录解析 `node.exe`，请将可信的 Node 24 放在首位。启动参数为数组。子进程只继承 NSH 基础环境和清单授权的变量。
 
-任务、排队或审批未完成时不能切换；可从设置返回任务处理。服务端确认空闲并暂停调度后客户端才回收自有进程。新后端须在 15 秒内启动并通过 hello 校验。失败后自动尝试原后端，双端不可用可重试或改选。上次成功的选择会保留。草稿按后端、项目和会话隔离，恢复后不会自动发送。切换或关窗前请核对实际文件，停止任务不会撤销已执行的命令。
+任务、排队或审批未完成时不能切换；可从设置返回任务处理。服务端确认空闲并暂停调度后客户端才回收自有进程。新后端须在 15 秒内启动并通过 hello 校验。失败后自动尝试原后端，目标和原后端均不可用可重试或改选。上次成功的选择会保留。草稿按后端、项目和会话隔离，恢复后不会自动发送。切换或关窗前请核对实际文件，停止任务不会撤销已执行的命令。
 
 在本目录设好上述 PATH 后，一键构建并启动便携版。
 
@@ -67,7 +93,7 @@ if ($?) { & .\.nsh\studio\Tcode\Tcode.exe }
 
 回退可直接在「设置 → 通用」选择 TypeScript。如果工作台不可用，关闭它后在本目录运行 `node ..\bin\tcode.js web`。第一阶段和第二阶段原包分别保留在 `.nsh/out/Tcode.zip` 和 `.nsh/phase2/Tcode.zip`。旧版本未必支持新密钥，请优先在新版设置中切回 TypeScript。无需复制、删除或合并数据。
 
-## 离线验证与打包
+## Windows 离线验证与打包
 
 使用仓库原有的 TypeScript 7.0.2 或 NSH 管理的编译器。本机首次 `nsh check` 自动下载后找不到 `package/lib/tsc.exe`（os error 3），通过 `NSH_TSC` 指向父工程现有编译器。离线环境须先备好 CLI、Windows runtime、Node 与编译器。
 
@@ -147,6 +173,6 @@ Pop-Location
 
 [Workbench.tsx](Workbench.tsx) 只消费 [RuntimeClient 与状态](runtime.ts)。[host.ts](host.ts) 和 [lifetime.ts](lifetime.ts) 管子进程，[tcode.ts](tcode.ts) 负责认证、协议、投影与重连。只有授权前缀下的回环 GET/POST 可用，拒绝重定向。新连接等待 hello，快照替换历史，流式文本按 32 ms 合并。断线只重连，写请求不自动重放。审批、工具、持久化及队列的最终决定在后端。分工参考 [Maka 的产品装配](https://github.com/apache/maka/tree/main/products/maka) 和 NSH 0.11.1 的 [CLI](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/cli.md)、[进程](https://github.com/longbridge/nsh/blob/v0.11.1/website/modules/standard-modules.md)、[网络](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/networking.md)、[测试](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/testing-and-trace.md)与[打包](https://github.com/longbridge/nsh/blob/v0.11.1/website/docs/packaging.md)。
 
-第二阶段按 [ADR-007](../../../docs/adr/ADR-007-Go恢复同步.md) 恢复 Go 开发。[switch.ts](switch.ts) 串行管理进程代次、空闲预留与回退。[tcode.ts](tcode.ts) 是两端共用的协议实现，按连接代次、会话与工具调用 ID 丢弃过期响应。
+第二阶段按 [ADR-007](../../../docs/adr/ADR-007-Go恢复同步.md) 恢复 Go 开发。[switch.ts](switch.ts) 串行管理进程代次、空闲预留与回退。[tcode.ts](tcode.ts) 是 TypeScript 和 Go 共用的协议实现，Python、Rust 和 C# 使用 [pcode.ts](pcode.ts)，按连接代次、会话与工具调用 ID 丢弃过期响应。
 
 回退时先结束当前任务并关闭 NSH。使用原 CLI、Web 或 desktop/ 下的 Tauri 入口。无需更改父工程、迁移会话或清除用户数据。若需要对照两版，请为测试进程另设独立数据目录。
